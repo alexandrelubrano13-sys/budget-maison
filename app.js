@@ -3,7 +3,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSION_APPLI = '8.2.0';
+  var VERSION_APPLI = '8.2.1';
   const NB_MOIS_CONSEILS = 3;     // mois complets analysés pour les conseils
   const NB_MOIS_GRAPHES = 12;     // mois affichés dans Évolution
   const SEUIL_ATTENTION = 0.8;    // jauge orange à partir de 80 % du budget
@@ -2125,9 +2125,21 @@
 
   /** À l'ouverture, quand il y a un budget perso : « Quel compte ? » */
   function libreDe(e) { return e ? avecEtat(preparerEtat(e), () => libreDuMois().libre) : null; }
+  function dernierCompte() {
+    try { return localStorage.getItem('bm.compteChoisi') === 'perso' ? 'perso' : 'commun'; } catch (e) { return 'commun'; }
+  }
+  /** Page rechargée (tirer vers le bas, F5) : on revient sur le compte en cours, sans l'écran de choix. */
+  // Repère de session : il survit au rechargement de la page, pas à la fermeture de l'appli
+  const DEJA_OUVERTE = (() => {
+    let deja = false;
+    try { deja = sessionStorage.getItem('bm.session') === '1'; sessionStorage.setItem('bm.session', '1'); } catch (e) {}
+    try { const n = performance.getEntriesByType('navigation')[0]; if (n && n.type === 'reload') deja = true; } catch (e) {}
+    return deja;
+  })();
+  function estRechargement() { return DEJA_OUVERTE; }
+  const choisirOuReprendre = () => (estRechargement() ? entrer(dernierCompte()) : choisirCompte());
   function choisirCompte() {
-    let dernier = 'commun';
-    try { dernier = localStorage.getItem('bm.compteChoisi') === 'perso' ? 'perso' : 'commun'; } catch (e) {}
+    const dernier = dernierCompte();
     if (!etats.perso) { const c = D.lireCache('perso'); if (c && c.compte === 'perso') etats.perso = preparerEtat(c); }
     let h = LOGO + '<h1>Quel compte ?</h1>';
     ['commun', 'perso'].forEach(c => {
@@ -2158,12 +2170,12 @@
     // Affichage immédiat avec les données gardées sur le téléphone, puis mise à jour
     const cache = D.lireCache('commun');
     if (cache) recevoir(cache);
-    if (D.aPerso()) choisirCompte();
+    if (D.aPerso()) choisirOuReprendre();
     else if (cache) lancerAppli();
     else $('texteChargement').textContent = 'Lecture du Google Sheet…';
     appelSur('commun', 'chargerEtat').then(() => {
       if (ecranCourant === 'choix') { choisirCompte(); return; }   // montants à jour
-      if (!appliLancee) { if (D.aPerso()) choisirCompte(); else lancerAppli(); return; }
+      if (!appliLancee) { if (D.aPerso()) choisirOuReprendre(); else lancerAppli(); return; }
       if (compte === 'commun' && $('fondFeuille').hidden) rendre();
     }, e => {
       if (e.code === 'connexion' || e.code === 'interdit') return;   // écran de connexion déjà affiché
