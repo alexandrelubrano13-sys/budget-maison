@@ -3,7 +3,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSION_APPLI = '8.2.1';
+  var VERSION_APPLI = '8.3.0';
   const NB_MOIS_CONSEILS = 3;     // mois complets analysés pour les conseils
   const NB_MOIS_GRAPHES = 12;     // mois affichés dans Évolution
   const SEUIL_ATTENTION = 0.8;    // jauge orange à partir de 80 % du budget
@@ -194,10 +194,15 @@
   // ============================================================
   //  NAVIGATION
   // ============================================================
-  const VUES = ['vueSaisie', 'vueMois', 'vueAnalyse', 'vueFactures', 'vuePaies', 'vueReglages'];
-  const TITRES = { vueSaisie: 'Budget maison', vueMois: 'Le mois', vueAnalyse: 'Analyse', vueFactures: 'Factures', vuePaies: 'Paies', vueReglages: 'Réglages' };
+  const VUES = ['vueSaisie', 'vueMois', 'vueAnalyse', 'vueFactures', 'vuePaies', 'vueReglages', 'vueRecherche'];
+  const TITRES = { vueSaisie: 'Budget maison', vueMois: 'Le mois', vueAnalyse: 'Analyse', vueFactures: 'Factures', vuePaies: 'Paies', vueReglages: 'Réglages', vueRecherche: 'Recherche' };
   document.querySelectorAll('nav.bas button').forEach(b => { b.onclick = () => afficherVue(b.dataset.vue); });
   $('btnReglages').onclick = () => afficherVue(vueActive === 'vueReglages' ? 'vueSaisie' : 'vueReglages');
+  $('btnRecherche').onclick = () => {
+    if (vueActive === 'vueRecherche') { afficherVue('vueSaisie'); return; }
+    afficherVue('vueRecherche');
+    $('rechTexte').focus();
+  };
   $('btnActualiser').onclick = () => actualiser(true);
 
   /** Onglets de chaque compte : Factures sur le commun, Paies sur le perso (ou sur le commun s'il n'y a pas de perso). */
@@ -272,6 +277,7 @@
       if (vueActive === 'vueFactures') rendreFactures();
       if (vueActive === 'vuePaies') avecPaies(rendrePaies);
       if (vueActive === 'vueReglages') rendreReglages();
+      if (vueActive === 'vueRecherche') rendreRecherche();
       majPastilleFactures();
     } catch (e) {
       console.error(e);
@@ -1952,6 +1958,92 @@
                 .then(() => toast('✅ Charge fixe enregistrée')),
         c ? () => appel('supprimerCharge', c.id).then(() => toast('🗑️ Charge fixe supprimée')) : null);
     });
+  }
+
+  // ============================================================
+  //  RECHERCHE dans les opérations du compte affiché
+  //  - plusieurs mots : tous doivent se retrouver (description, catégorie, qui, origine, date)
+  //  - un nombre : le montant (« 42 » trouve 42,00 et 42,90 ; « 42,5 » trouve 42,50 exactement)
+  //  - une date : « 12/11 », « 12/11/2026 », ou un mois « novembre »
+  // ============================================================
+  let rechType = '', rechMois = 12, minuteurRech = null;
+  const sansAccent = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  $('rechTexte').addEventListener('input', () => { clearTimeout(minuteurRech); minuteurRech = setTimeout(rendreRecherche, 150); });
+  $('rechTexte').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+  $('rechType').querySelectorAll('button').forEach(b => {
+    b.onclick = () => { rechType = b.dataset.type; rendreRecherche(); };
+  });
+  $('rechPeriode').querySelectorAll('button').forEach(b => {
+    b.onclick = () => { rechMois = Number(b.dataset.mois); rendreRecherche(); };
+  });
+
+  function correspond(t, termes) {
+    const [a, m, j] = t.date.split('-');
+    const texte = sansAccent([t.description, t.categorie, t.saisiPar, t.origine, `${j}/${m}/${a}`, `${j}/${m}`,
+      nomMois(moisDe(t.date)), t.enAttente ? 'en attente' : ''].join(' '));
+    return termes.every(x => {
+      const nombre = /^\d+([.,]\d{1,2})?$/.test(x) ? parseFloat(x.replace(',', '.')) : null;
+      if (nombre !== null && !/^\d{1,2}[/]/.test(x)) {
+        if (/[.,]/.test(x) ? Math.abs(t.montant - nombre) < 0.005 : Math.floor(t.montant) === nombre) return true;
+      }
+      return texte.indexOf(x) >= 0;
+    });
+  }
+
+  function rendreRecherche() {
+    $('rechType').querySelectorAll('button').forEach(b => b.classList.toggle('actif', b.dataset.type === rechType));
+    $('rechPeriode').querySelectorAll('button').forEach(b => b.classList.toggle('actif', Number(b.dataset.mois) === rechMois));
+    const termes = sansAccent($('rechTexte').value).split(/\s+/).filter(Boolean);
+    const depuis = rechMois ? decalerMois(moisCourant(), -(rechMois - 1)) : '0000-00';
+    const res = etat.transactions
+      .filter(t => moisDe(t.date) >= depuis && (!rechType || t.type === rechType) && correspond(t, termes))
+      .sort((a, b) => b.date.localeCompare(a.date));
+
+    const dep = total(res, 'Dépense'), rev = total(res, 'Revenu');
+    const r = $('rechResume');
+    r.innerHTML = '';
+    r.append(tuile(`${res.length} opération${res.length > 1 ? 's' : ''}`, euros(rechType === 'Revenu' ? rev : dep),
+                   rechType === 'Revenu' ? 'de revenus' : rechType === 'Dépense' || !rev ? 'de dépenses' : `de dépenses · ${euros(rev)} de revenus`, ''));
+    if (res.length && rechType !== 'Revenu' && dep) {
+      const mois = new Set(res.filter(t => t.type === 'Dépense').map(t => moisDe(t.date))).size;
+      r.append(tuile('Par mois', euros(arrondi2(dep / Math.max(1, mois))), `moyenne sur ${mois} mois avec dépense`, ''));
+    }
+
+    const z = $('rechListe');
+    z.innerHTML = '';
+    if (!res.length) {
+      z.append(el('p', 'vide', termes.length ? 'Rien trouvé. Essaie un autre mot, ou élargis la période.' : 'Aucune opération sur cette période.'));
+      return;
+    }
+    const MAX = 300;
+    let mois = '';
+    res.slice(0, MAX).forEach(t => {
+      const m = moisDe(t.date);
+      if (m !== mois) {
+        mois = m;
+        const ops = res.filter(x => moisDe(x.date) === m);
+        const titre = el('div', 'mois-titre');
+        titre.append(el('span', '', nomMois(m)), el('span', '', `${ops.length} · ${euros(total(ops, 'Dépense'))}`));
+        z.append(titre);
+      }
+      const l = ligneOperation(t);
+      // mots trouvés surlignés dans la description
+      const desc = l.querySelector('.desc');
+      if (desc && termes.length) {
+        const brut = t.description, norm = sansAccent(brut);
+        let html = '', i = 0;
+        const zones = [];
+        termes.forEach(x => { const p = norm.indexOf(x); if (p >= 0 && x.length > 1) zones.push([p, p + x.length]); });
+        zones.sort((a, b) => a[0] - b[0]).forEach(([d, f]) => {
+          if (d < i) return;
+          html += echapper(brut.slice(i, d)) + '<mark>' + echapper(brut.slice(d, f)) + '</mark>';
+          i = f;
+        });
+        desc.innerHTML = html + echapper(brut.slice(i));
+      }
+      z.append(l);
+    });
+    if (res.length > MAX) z.append(el('p', 'vide', `… et ${res.length - MAX} de plus : précise la recherche.`));
   }
 
   // ============================================================

@@ -73,6 +73,10 @@
   .choix-compte.dernier { outline: 3px solid var(--texte); outline-offset: 3px; }
   img.ic-img { width: 1.25em; height: 1.25em; object-fit: contain; vertical-align: -.25em; border-radius: 4px; }
   .choix-compte .ic img.ic-img { width: 40px; height: 40px; border-radius: 8px; }
+  .mois-titre { display: flex; justify-content: space-between; font-size: .78rem; font-weight: 700; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 2px; }
+  .mois-titre:first-child { margin-top: 0; }
+  mark { background: var(--orange-clair); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .entete .rond { width: 38px; height: 38px; }
   .icones-choix { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .icones-choix button { width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--ligne); background: var(--carte); font-size: 1.3rem; }
   .icones-choix button.choisie { border-color: var(--marque); background: var(--marque-clair); }
@@ -323,6 +327,9 @@
   <button class="rond" id="btnActualiser" aria-label="Actualiser">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
   </button>
+  <button class="rond" id="btnRecherche" aria-label="Rechercher">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+  </button>
   <button class="rond" id="btnReglages" aria-label="Réglages">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
   </button>
@@ -474,6 +481,21 @@
   </section>
 
   <!-- ===================== RÉGLAGES ===================== -->
+  <!-- ===================== RECHERCHE ===================== -->
+  <section id="vueRecherche" hidden>
+    <div class="carte">
+      <input class="champ" type="search" id="rechTexte" placeholder="Leclerc, Courses, 42, 12/11…" autocomplete="off" enterkeyhint="search" style="margin-top:0">
+      <div class="filtres" id="rechType" style="margin:10px 0 0">
+        <button data-type="" class="actif">Tout</button><button data-type="Dépense">Dépenses</button><button data-type="Revenu">Revenus</button>
+      </div>
+      <div class="filtres" id="rechPeriode" style="margin:6px 0 0">
+        <button data-mois="1">Ce mois-ci</button><button data-mois="3">3 mois</button><button data-mois="12" class="actif">12 mois</button><button data-mois="0">Depuis le début</button>
+      </div>
+    </div>
+    <div class="resume" id="rechResume"></div>
+    <div class="carte"><div id="rechListe"></div></div>
+  </section>
+
   <section id="vueReglages" hidden>
     <div class="carte">
       <h2>Catégories et budgets</h2>
