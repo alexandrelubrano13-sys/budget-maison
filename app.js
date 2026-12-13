@@ -3,7 +3,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSION_APPLI = '8.0';
+  var VERSION_APPLI = '8.0.1';
   const NB_MOIS_CONSEILS = 3;     // mois complets analysés pour les conseils
   const NB_MOIS_GRAPHES = 12;     // mois affichés dans Évolution
   const SEUIL_ATTENTION = 0.8;    // jauge orange à partir de 80 % du budget
@@ -171,6 +171,7 @@
 
   function afficherVue(vue) {
     vueActive = vue;
+    try { localStorage.setItem('bm.vue', vue); } catch (e) {}   // on revient sur le même onglet à la prochaine ouverture
     VUES.forEach(v => { $(v).hidden = v !== vue; });
     document.querySelectorAll('nav.bas button').forEach(b => b.classList.toggle('actif', b.dataset.vue === vue));
     rendre();
@@ -249,27 +250,71 @@
     return categoriesActives(type).sort((a, b) => (usage[b.nom] || 0) - (usage[a.nom] || 0) || a.ordre - b.ordre);
   }
 
-  /** Bandeau du haut : reste à dépenser ce mois-ci. */
+  /** Charges fixes (et échéances) du mois en cours qui ne sont pas encore tombées. */
+  function chargesAVenir(type) {
+    const mois = moisCourant();
+    return etat.charges.filter(c => c.active && c.type === type && (!c.fin || c.fin >= mois) && (c.dernierMois || '') < mois);
+  }
+  const totalAVenir = type => arrondi2(chargesAVenir(type).reduce((s, c) => s + c.montant, 0));
+  /** Solde prévu en fin de mois en cours : solde à ce jour + revenus et charges fixes encore à venir. */
+  function soldeFinPrevu() { return arrondi2(soldeFin(moisCourant()) + totalAVenir('Revenu') - totalAVenir('Dépense')); }
+
+  /** Bandeau du haut : ce qui est vraiment libre ce mois-ci (budgets − dépensé − charges fixes à venir). */
   function rendreBandeau() {
     const mois = moisCourant(), ops = operationsDuMois(mois);
     const depenses = total(ops, 'Dépense');
     const budget = arrondi2(categoriesActives('Dépense').reduce((s, c) => s + budgetDe(c.nom, mois), 0));
-    const reste = arrondi2(budget - depenses);
+    const aVenir = totalAVenir('Dépense');
+    const libre = arrondi2(budget - depenses - aVenir);
     const [a, m] = mois.split('-').map(Number);
     const avancement = Number(etat.aujourdHui.slice(8, 10)) / new Date(a, m, 0).getDate();
+    const nom = nomMois(mois).toLowerCase().replace(/ \d+$/, '');
     const b = $('bandeauMois');
-    b.classList.toggle('alerte', reste < 0);
+    b.classList.toggle('alerte', libre < 0);
     b.innerHTML = '';
-    b.append(el('div', 'lib', reste >= 0 ? `Reste à dépenser en ${nomMois(mois).toLowerCase().replace(/ \d+$/, '')}` : 'Budgets du mois dépassés de'),
-             el('div', 'gros', euros(Math.abs(reste))));
-    const barre = el('div', 'barre'), plein = el('div'), repere = el('div', 'repere');
-    plein.style.width = '0%';
+    b.append(el('div', 'lib', libre >= 0 ? `Vraiment libre en ${nom}` : `Budgets de ${nom} dépassés de`),
+             el('div', 'gros', euros(Math.abs(libre))));
+    const barre = el('div', 'barre'), plein = el('div', 'plein'), venir = el('div', 'avenir'), repere = el('div', 'repere');
+    plein.style.width = '0%'; venir.style.width = '0%';
     repere.style.left = (avancement * 100) + '%';
-    barre.append(plein, repere);
-    const ligne = el('div', 'ligne');
-    ligne.append(el('span', '', `Dépensé ${eurosRonds(depenses)} sur ${eurosRonds(budget)}`), el('span', '', `Solde fin de mois ${eurosRonds(soldeFin(mois))}`));
-    b.append(barre, ligne);
-    requestAnimationFrame(() => { plein.style.width = Math.min(100, budget > 0 ? depenses / budget * 100 : 0) + '%'; });
+    barre.append(venir, plein, repere);
+    const l1 = el('div', 'ligne'), l2 = el('div', 'ligne');
+    l1.append(el('span', '', `Dépensé ${eurosRonds(depenses)}` + (aVenir ? ` · à venir ${eurosRonds(aVenir)}` : '')), el('span', '', `Budgets ${eurosRonds(budget)}`));
+    const prevu = soldeFinPrevu();
+    const n = chargesAVenir('Dépense').length;
+    l2.append(el('span', '', n ? `${n} charge${n > 1 ? 's' : ''} fixe${n > 1 ? 's' : ''} à venir` : 'Charges fixes passées'),
+              el('span', '', `Solde fin de mois prévu ${eurosRonds(prevu)}`));
+    b.append(barre, l1, l2);
+    b.onclick = () => ouvrirDetailLibre(budget, depenses, aVenir, libre, prevu);
+    requestAnimationFrame(() => {
+      const pc = x => Math.max(0, Math.min(100, budget > 0 ? x / budget * 100 : 0));
+      plein.style.width = pc(depenses) + '%';
+      venir.style.width = pc(depenses + aVenir) + '%';
+    });
+  }
+  /** Touche le bandeau → le détail du calcul et la liste des charges à venir. */
+  function ouvrirDetailLibre(budget, depenses, aVenir, libre, prevu) {
+    ouvrirModale(m => {
+      m.append(el('h2', '', `${nomMois(moisCourant())} : le calcul`));
+      const t = el('div', 'bilan-global');
+      [[`Total des budgets de dépense`, euros(budget)], [`− Déjà dépensé`, euros(depenses)], [`− Charges fixes à venir`, euros(aVenir)],
+       [`= Vraiment libre`, euros(libre)]].forEach(([lib, val], i) => {
+        const d = el('div', 'cat-haut'); d.append(el('span', i === 3 ? 'cat-nom' : '', lib), el('span', i === 3 ? 'cat-nom' : 'cat-chiffres', val)); t.append(d);
+      });
+      m.append(t);
+      const liste = chargesAVenir('Dépense').concat(chargesAVenir('Revenu')).sort((a, b) => a.jour - b.jour);
+      m.append(el('h3', '', 'Encore à venir ce mois-ci'));
+      if (!liste.length) m.append(el('p', 'vide', 'Rien : toutes les charges fixes et les revenus prévus sont passés.'));
+      liste.forEach(c => {
+        const l = el('div', 'op'), mil = el('div', 'milieu');
+        mil.append(el('div', 'desc', c.description), el('div', 'info', `le ${c.jour} · ${c.categorie}` + (c.fin ? ' · échéance' : '')));
+        l.append(el('span', 'ico', icone(c.categorie)), mil, el('span', 'mt ' + (c.type === 'Revenu' ? 'rev' : 'dep'), (c.type === 'Revenu' ? '+' : '−') + euros(c.montant)));
+        m.append(l);
+      });
+      m.append(el('p', 'sous-titre', `Solde fin de mois prévu : ${euros(prevu)} (solde à ce jour ${euros(soldeFin(moisCourant()))}, plus les revenus et moins les charges ci-dessus).`));
+      m.lastChild.style.marginTop = '12px';
+      const f = el('button', 'btn secondaire', 'Fermer'); f.onclick = () => fermerModale(); m.append(f);
+    });
   }
 
   function rendreSaisie() {
@@ -495,8 +540,12 @@
     r.append(
       tuile('Dépenses', euros(depenses), `budget ${euros(budgetDep)}`, depenses > budgetDep ? 'neg' : ''),
       tuile('Revenus', euros(revenus), `prévu ${euros(prevuRev)}`, 'pos'),
-      tuile('Reste à dépenser', euros(resteBudget), 'sur l’ensemble des budgets', resteBudget < 0 ? 'neg' : 'pos'),
-      tuile('Solde fin de mois', euros(sF), `début : ${euros(sD)}`, sF < 0 ? 'neg' : '')
+      mois === moisCourant()
+        ? tuile('Vraiment libre', euros(arrondi2(resteBudget - totalAVenir('Dépense'))), `après ${euros(totalAVenir('Dépense'))} de charges à venir`, resteBudget - totalAVenir('Dépense') < 0 ? 'neg' : 'pos')
+        : tuile('Reste à dépenser', euros(resteBudget), 'sur l’ensemble des budgets', resteBudget < 0 ? 'neg' : 'pos'),
+      mois === moisCourant()
+        ? tuile('Solde fin de mois prévu', euros(soldeFinPrevu()), `à ce jour : ${euros(sF)}`, soldeFinPrevu() < 0 ? 'neg' : '')
+        : tuile('Solde fin de mois', euros(sF), `début : ${euros(sD)}`, sF < 0 ? 'neg' : '')
     );
 
     let avancement = null;
@@ -1062,20 +1111,45 @@
     }, secondes * 1000);
   }
 
-  $('factFichier').addEventListener('change', async e => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    const estPdf = f.type === 'application/pdf';
-    if (!estPdf && !f.type.startsWith('image/')) { toast('Photo ou PDF uniquement.', true); return; }
-    if (estPdf && f.size > 10 * 1024 * 1024) { toast('PDF trop lourd (10 Mo maximum).', true); return; }
-    toast('⏳ Envoi de la facture…');
-    try {
-      const fichier = estPdf ? { mimeType: 'application/pdf', data: await lireEnBase64(f) } : await compresserPhoto(f);
-      await appel('envoyerPhotoFacture', fichier);
-      toast('📷 Facture envoyée : elle apparaîtra ici d\'ici une minute environ.');
-      rafraichirDans(75);
-    } catch (err) { toast(err.message, true); }
+  /** Envoi d'un ou plusieurs fichiers (photos / PDF) au moteur, l'un après l'autre. */
+  let envoiFichiersEnCours = false;
+  async function envoyerFichiers(liste, op, mots) {
+    const fichiers = Array.from(liste || []);
+    if (!fichiers.length) return;
+    if (envoiFichiersEnCours) { toast('⏳ Un envoi est déjà en cours, patiente un peu.', true); return; }
+    envoiFichiersEnCours = true;
+    let envoyes = 0;
+    const refus = [];
+    occupe(true);
+    for (let i = 0; i < fichiers.length; i++) {
+      const f = fichiers[i];
+      const estPdf = f.type === 'application/pdf';
+      if (!estPdf && !/^image\//.test(f.type)) { refus.push(`${f.name} : PDF ou photo uniquement`); continue; }
+      if (estPdf && f.size > 10 * 1024 * 1024) { refus.push(`${f.name} : trop lourd (10 Mo maximum)`); continue; }
+      toast(fichiers.length > 1 ? `⏳ Envoi ${i + 1}/${fichiers.length} · ${f.name}` : `⏳ Envoi ${mots.un}…`);
+      try {
+        const fichier = estPdf ? { mimeType: 'application/pdf', data: await lireEnBase64(f) } : await compresserPhoto(f);
+        await D.envoyerFichier(op, fichier);
+        envoyes++;
+      } catch (err) {
+        if (err.reseau || err.code === 'connexion') { refus.push(`arrêt : ${err.message}`); break; }
+        refus.push(`${f.name} : ${err.message}`);
+      }
+    }
+    occupe(false);
+    envoiFichiersEnCours = false;
+    const e = mots.fem ? 'e' : '';
+    if (refus.length) {
+      toast(`${envoyes} ${envoyes > 1 ? mots.plusieurs : mots.seul} envoyé${e}${envoyes > 1 ? 's' : ''} · ⚠️ ${refus.length} non envoyé${e}${refus.length > 1 ? 's' : ''} : ${refus.join(' · ')}`, true);
+    } else {
+      toast(envoyes > 1 ? `✅ ${envoyes} ${mots.plusieurs} envoyé${e}s : ${mots.fem ? 'elles' : 'ils'} apparaîtront ici au fil des minutes.`
+                        : `✅ ${mots.Seul} envoyé${e} : ${mots.fem ? 'elle' : 'il'} apparaîtra ici d'ici une minute environ.`);
+    }
+    if (envoyes) rafraichirDans(envoyes > 1 ? 120 : 75);
+  }
+  $('factFichier').addEventListener('change', e => {
+    const l = Array.from(e.target.files); e.target.value = '';
+    envoyerFichiers(l, 'envoyerPhotoFacture', { un: 'de la facture', seul: 'facture', Seul: 'Facture', plusieurs: 'factures', fem: true });
   });
 
   $('btnSynchroFactures').onclick = async () => {
@@ -1355,20 +1429,9 @@
     });
   }
 
-  $('paieFichier').addEventListener('change', async e => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    const estPdf = f.type === 'application/pdf';
-    if (!estPdf && !f.type.startsWith('image/')) { toast('PDF ou photo uniquement.', true); return; }
-    if (estPdf && f.size > 10 * 1024 * 1024) { toast('PDF trop lourd (10 Mo maximum).', true); return; }
-    toast('⏳ Envoi du bulletin…');
-    try {
-      const fichier = estPdf ? { mimeType: 'application/pdf', data: await lireEnBase64(f) } : await compresserPhoto(f);
-      await appel('envoyerBulletin', fichier);
-      toast('📄 Bulletin envoyé : il apparaîtra ici d\'ici une minute environ.');
-      rafraichirDans(75);
-    } catch (err) { toast(err.message, true); }
+  $('paieFichier').addEventListener('change', e => {
+    const l = Array.from(e.target.files); e.target.value = '';
+    envoyerFichiers(l, 'envoyerBulletin', { un: 'du bulletin', seul: 'bulletin', Seul: 'Bulletin', plusieurs: 'bulletins' });
   });
 
   // ============================================================
@@ -1451,7 +1514,7 @@
   //  ANALYSE = conseils + évolution
   // ============================================================
   $('basculeAnalyse').querySelectorAll('button').forEach(b => {
-    b.onclick = () => { ongletAnalyse = b.dataset.onglet; rendreAnalyse(); };
+    b.onclick = () => { ongletAnalyse = b.dataset.onglet; try { localStorage.setItem('bm.analyse', ongletAnalyse); } catch (e) {} rendreAnalyse(); };
   });
   function rendreAnalyse() {
     $('basculeAnalyse').querySelectorAll('button').forEach(b => b.classList.toggle('actif', b.dataset.onglet === ongletAnalyse));
@@ -1729,6 +1792,11 @@
     $('chargement').hidden = true;
     $('entete').hidden = false;
     $('navBas').hidden = false;
+    try {
+      const v = localStorage.getItem('bm.vue'), a = localStorage.getItem('bm.analyse');
+      if (VUES.indexOf(v) >= 0) vueActive = v;
+      if (a === 'conseils' || a === 'evolution') ongletAnalyse = a;
+    } catch (e) {}
     afficherVue(vueActive);
   }
   function suite() {

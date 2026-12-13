@@ -146,7 +146,7 @@
     var m = (j && j.error && j.error.message) || '';
     if (statut === 403 && /has not been used|is disabled|not enabled/i.test(m)) return 'L’API Google Sheets n’est pas activée dans Google Cloud.';
     if (statut === 403) return 'Ce compte Google n’a pas accès au fichier « Budget maison ». Demande à Alexandre de te le partager (Éditeur).';
-    if (statut === 404) return 'Fichier « Budget maison » introuvable : vérifie l’ID du fichier dans config.js.';
+    if (statut === 404) return 'Fichier « Budget maison » introuvable. ID cherché : ' + C.SHEET_ID + ' — vérifie SHEET_ID dans config.js.';
     if (statut === 429) return 'Google demande de patienter un peu. Réessaie dans une minute.';
     return 'Erreur Google (' + statut + ')' + (m ? ' : ' + m : '');
   }
@@ -668,6 +668,8 @@
     Auth: Auth,
     pret: !/A_REMPLACER/.test(C.CLIENT_ID + C.SERVEUR + C.SHEET_ID),
     executer: executer,
+    /* photo de facture / bulletin : envoi seul, sans relire tout le Sheet à chaque fichier */
+    envoyerFichier: function (nom, f) { return OPS[nom](f); },
     lireCache: function () { return lire('cache', null); },
     ecrireCache: function (e) { ecrire('cache', e); },
     mettreEnAttente: mettreEnAttente,

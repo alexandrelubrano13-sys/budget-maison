@@ -106,9 +106,13 @@
   .bandeau .gros { font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
   .bandeau .ligne { display: flex; justify-content: space-between; gap: 10px; font-size: .82rem; opacity: .9; margin-top: 8px; }
   .bandeau .barre { height: 8px; border-radius: 999px; background: rgba(255,255,255,.22); margin-top: 10px; overflow: hidden; position: relative; }
-  .bandeau .barre > div { height: 100%; background: #fff; border-radius: 999px; transition: width .5s ease; }
+  .bandeau { cursor: pointer; }
+  .bandeau .barre .plein, .bandeau .barre .avenir { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px; transition: width .5s ease; }
+  .bandeau .barre .plein { background: #fff; }
+  .bandeau .barre .avenir { background: rgba(255,255,255,.5); }
   .bandeau .barre .repere { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0,0,0,.35); }
-  .bandeau.alerte .barre > div { background: #FFD3D3; }
+  .bandeau.alerte .barre .plein { background: #FFD3D3; }
+  .bandeau .ligne + .ligne { margin-top: 2px; opacity: .8; }
 
   /* ---------- Saisie ---------- */
   .bascule { display: flex; background: var(--champ); border-radius: 12px; padding: 4px; }
@@ -377,7 +381,7 @@
     <div class="carte">
       <div class="deux-boutons">
         <label class="btn" id="btnPhotoFacture">📷 Ajouter
-          <input type="file" id="factFichier" accept="image/*,application/pdf" hidden>
+          <input type="file" id="factFichier" accept="image/*,application/pdf" multiple hidden>
         </label>
         <button class="btn secondaire" id="btnSynchroFactures">🔄 Vérifier mes mails</button>
       </div>
@@ -407,8 +411,8 @@
       <div id="paieConges"></div>
     </div>
     <div class="carte">
-      <label class="btn" style="margin:0">📄 Ajouter un bulletin
-        <input type="file" id="paieFichier" accept="application/pdf,image/*" hidden>
+      <label class="btn" style="margin:0">📄 Ajouter des bulletins
+        <input type="file" id="paieFichier" accept="application/pdf,image/*" multiple hidden>
       </label>
       <h2 style="margin-top:18px">Mes bulletins</h2>
       <div id="paieListe"></div>

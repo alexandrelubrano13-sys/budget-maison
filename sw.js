@@ -1,7 +1,7 @@
 /* Budget maison — garde l'appli sur le téléphone pour qu'elle s'ouvre instantanément, même sans réseau.
    La nouvelle version (si elle existe) est téléchargée en arrière-plan et utilisée à l'ouverture suivante.
    Changer VERSION à chaque mise à jour du site. */
-var VERSION = 'budget-maison-8.0';
+var VERSION = 'budget-maison-8.0.1';
 var FICHIERS = ['./', 'index.html', 'app.js', 'donnees.js', 'config.js', 'manifest.webmanifest',
   'icones/icone-192.png', 'icones/icone-512.png', 'icones/apple-touch-icon.png'];
 
@@ -20,7 +20,8 @@ self.addEventListener('fetch', function (e) {
   var cle = req.mode === 'navigate' ? './' : req;
   var cache = caches.open(VERSION);
   var reseau = cache.then(function (c) {
-    return fetch(req).then(function (rep) {
+    /* no-cache : toujours la dernière version du site (sans attendre les 10 min de cache de GitHub) */
+    return fetch(req.mode === 'navigate' ? url.pathname : req, { cache: 'no-cache' }).then(function (rep) {
       if (rep && rep.ok && rep.type === 'basic') return c.put(cle, rep.clone()).then(function () { return rep; });
       return rep;
     });
