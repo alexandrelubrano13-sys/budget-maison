@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Budget maison</title>
+<meta name="theme-color" content="#047857" id="metaTheme">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone-192.png">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<style>
+  :root {
+    --marque: #047857; --marque-fonce: #065F46; --marque-clair: #E2F3EB;
+    --fond: #F3F5F7; --carte: #FFFFFF; --texte: #15202B; --gris: #66727F; --ligne: #E5E9ED; --champ: #F4F6F8;
+    --vert: #15803D; --vert-clair: #E4F5EA; --rouge: #D12C2C; --rouge-clair: #FDECEC;
+    --orange: #C26A06; --orange-clair: #FFF2DF; --bleu: #2563EB; --bleu-clair: #E7EFFE;
+    --ombre: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 14px rgba(16, 24, 40, .06);
+    --rayon: 18px; --nav: 64px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --marque-clair: #0F2E22;
+      --fond: #0D1318; --carte: #161F27; --texte: #E6ECF1; --gris: #95A2AE; --ligne: #25303A; --champ: #1D2731;
+      --vert: #4ADE80; --vert-clair: #12301E; --rouge: #F87171; --rouge-clair: #3A1717;
+      --orange: #FBBF24; --orange-clair: #3A2A0E; --bleu: #7AA7FF; --bleu-clair: #172540;
+      --ombre: 0 1px 2px rgba(0, 0, 0, .3);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden], .masque { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--fond); color: var(--texte);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.45; font-size: 16px;
+    padding-bottom: calc(var(--nav) + env(safe-area-inset-bottom) + 20px);
+    overscroll-behavior-y: none;
+  }
+  body.feuilleOuverte { overflow: hidden; }
+  button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+  button { cursor: pointer; touch-action: manipulation; }
+
+  /* ---------- En-tête ---------- */
+  .entete {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--marque); color: #fff;
+    padding: calc(env(safe-area-inset-top) + 10px) 16px 12px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .entete .titres { flex: 1; min-width: 0; }
+  .entete h1 { margin: 0; font-size: 1.15rem; font-weight: 750; letter-spacing: -.01em; }
+  .entete .sous { font-size: .8rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rond { width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,.16); color: #fff;
+          display: grid; place-items: center; flex: 0 0 auto; }
+  .rond svg { width: 22px; height: 22px; }
+  .rond.tourne svg { animation: tourne 1s linear infinite; }
+  .pilule { font-size: .72rem; font-weight: 700; background: rgba(255,255,255,.2); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+
+  main { max-width: 680px; margin: 0 auto; padding: 14px 14px 0; }
+  section { animation: apparait .22s ease-out; }
+  @keyframes apparait { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes tourne { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { section, .feuille, .fond { animation: none !important; } }
+
+  .carte { background: var(--carte); border-radius: var(--rayon); padding: 16px; margin-bottom: 14px; box-shadow: var(--ombre); }
+  .carte h2 { font-size: 1rem; margin: 0 0 12px; font-weight: 750; letter-spacing: -.01em; }
+  .carte h3 { font-size: .82rem; margin: 16px 0 6px; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; }
+  .sous-titre { color: var(--gris); font-size: .86rem; margin: -6px 0 12px; }
+  .info { font-size: .8rem; color: var(--gris); }
+  .vide { color: var(--gris); text-align: center; padding: 14px 0; font-size: .92rem; margin: 0; }
+
+  /* ---------- Boutons & champs ---------- */
+  .btn { display: block; width: 100%; border: none; border-radius: 14px; padding: 15px; font-size: 1.02rem; font-weight: 700;
+         color: #fff; background: var(--marque); margin-top: 12px; text-align: center; text-decoration: none; transition: transform .08s, opacity .2s; }
+  .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .55; }
+  .btn.secondaire { background: var(--champ); color: var(--texte); }
+  .btn.danger { background: var(--rouge-clair); color: var(--rouge); }
+  .btn.vert { background: var(--vert); }
+  .btn-petit { border: none; background: var(--marque-clair); color: var(--marque); border-radius: 10px; padding: 7px 12px;
+               font-weight: 700; font-size: .84rem; white-space: nowrap; }
+  @media (prefers-color-scheme: dark) { .btn-petit { color: #6EE7B7; } }
+  .btn-petit.vert { background: var(--vert-clair); color: var(--vert); }
+  .champ { display: block; width: 100%; padding: 13px 14px; font-size: 1rem; border: 1.5px solid transparent; border-radius: 12px;
+           background: var(--champ); color: var(--texte); margin-top: 10px; outline: none; min-height: 48px; -webkit-appearance: none; appearance: none; }
+  select.champ { background-image: linear-gradient(45deg, transparent 50%, var(--gris) 50%), linear-gradient(135deg, var(--gris) 50%, transparent 50%);
+                 background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+  .champ:focus { border-color: var(--marque); background: var(--carte); }
+  label.etiquette { display: block; font-size: .82rem; color: var(--gris); margin-top: 12px; font-weight: 600; }
+  label.etiquette .champ { margin-top: 5px; font-weight: 400; }
+  .ligne-champs { display: flex; gap: 10px; }
+  .ligne-champs > * { flex: 1; min-width: 0; }
+  .case { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: .95rem; }
+  .case input { width: 22px; height: 22px; accent-color: var(--marque); flex: 0 0 auto; }
+
+  /* ---------- Bandeau du mois (écran Saisir) ---------- */
+  .bandeau { background: linear-gradient(135deg, var(--marque), var(--marque-fonce)); color: #fff; border-radius: var(--rayon);
+             padding: 16px; margin-bottom: 14px; box-shadow: var(--ombre); }
+  .bandeau .lib { font-size: .8rem; opacity: .85; }
+  .bandeau .gros { font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+  .bandeau .ligne { display: flex; justify-content: space-between; gap: 10px; font-size: .82rem; opacity: .9; margin-top: 8px; }
+  .bandeau .barre { height: 8px; border-radius: 999px; background: rgba(255,255,255,.22); margin-top: 10px; overflow: hidden; position: relative; }
+  .bandeau .barre > div { height: 100%; background: #fff; border-radius: 999px; transition: width .5s ease; }
+  .bandeau .barre .repere { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0,0,0,.35); }
+  .bandeau.alerte .barre > div { background: #FFD3D3; }
+
+  /* ---------- Saisie ---------- */
+  .bascule { display: flex; background: var(--champ); border-radius: 12px; padding: 4px; }
+  .bascule button { flex: 1; border: none; background: none; padding: 10px; border-radius: 9px; font-weight: 700; font-size: .95rem; color: var(--gris); }
+  .bascule button.actif { background: var(--carte); color: var(--texte); box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+  .bascule button.actif[data-type="Dépense"] { color: var(--rouge); }
+  .bascule button.actif[data-type="Revenu"] { color: var(--vert); }
+  .bascule button.actif[data-onglet] { color: var(--marque); }
+  @media (prefers-color-scheme: dark) { .bascule button.actif[data-onglet] { color: #6EE7B7; } }
+  .zone-montant { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin: 18px 0 6px; }
+  .zone-montant input { border: none; outline: none; font-size: 2.7rem; font-weight: 800; width: 72%; text-align: right;
+                        color: var(--texte); background: transparent; letter-spacing: -.02em; padding: 0; }
+  .zone-montant input::placeholder { color: var(--ligne); }
+  .zone-montant span { font-size: 2rem; font-weight: 700; color: var(--gris); }
+  .grille-cat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  @media (min-width: 520px) { .grille-cat { grid-template-columns: repeat(4, 1fr); } }
+  .puce { border: 1.5px solid var(--ligne); background: var(--carte); border-radius: 14px; padding: 9px 4px 8px; text-align: center;
+          font-size: .8rem; color: var(--texte); line-height: 1.2; transition: transform .08s, border-color .15s, background .15s; min-height: 74px; }
+  .puce:active { transform: scale(.96); }
+  .puce .ico { display: block; font-size: 1.4rem; margin-bottom: 3px; }
+  .puce .reste { display: block; font-size: .7rem; color: var(--gris); margin-top: 2px; }
+  .puce .reste.neg { color: var(--rouge); font-weight: 700; }
+  .puce.choisie { border-color: var(--marque); background: var(--marque-clair); font-weight: 700; }
+  #zonePlusieurs .case { margin: 2px 0 4px; justify-content: center; color: var(--gris); font-size: .9rem; }
+  .fois { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 8px 0 4px; }
+  .fois button { border: 1.5px solid var(--ligne); background: var(--carte); border-radius: 10px; padding: 6px 12px; font-weight: 700; }
+  .fois button.choisie { border-color: var(--marque); background: var(--marque-clair); color: var(--marque); }
+  #texteFois { text-align: center; margin: 4px 0 0; }
+  .jours { display: flex; gap: 6px; margin-top: 10px; }
+  .jours button { flex: 1; border: 1.5px solid var(--ligne); background: var(--carte); border-radius: 10px; padding: 9px 4px; font-weight: 600; font-size: .86rem; }
+  .jours button.choisie { border-color: var(--marque); background: var(--marque-clair); }
+  .jours input { flex: 1.3; margin: 0; min-height: 0; padding: 8px 10px; font-size: .86rem; }
+
+  /* ---------- Listes d'opérations ---------- */
+  .op { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--ligne); }
+  .op:last-child { border-bottom: none; }
+  .op.cliquable { cursor: pointer; }
+  .op .ico { font-size: 1.15rem; width: 38px; height: 38px; border-radius: 12px; background: var(--champ); display: grid; place-items: center; flex: 0 0 auto; }
+  .op .milieu { flex: 1; min-width: 0; }
+  .op .desc { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .op .mt { font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .op .mt.rev { color: var(--vert); }
+  .op .droite { text-align: right; }
+  .op.attente { opacity: .7; }
+  .jour-titre { font-size: .76rem; font-weight: 700; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 0; }
+  .jour-titre:first-child { margin-top: 0; }
+
+  /* ---------- Mois ---------- */
+  .nav-mois { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .nav-mois button { border: none; background: var(--carte); width: 44px; height: 44px; border-radius: 50%; font-size: 1.4rem; box-shadow: var(--ombre); color: var(--texte); }
+  .nav-mois button:disabled { opacity: .3; }
+  .nav-mois strong { font-size: 1.12rem; }
+  .resume { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .tuile { background: var(--carte); border-radius: 16px; padding: 12px 14px; box-shadow: var(--ombre); min-width: 0; }
+  .tuile .lib { font-size: .76rem; color: var(--gris); font-weight: 600; }
+  .tuile .val { font-size: 1.22rem; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tuile .det { font-size: .74rem; color: var(--gris); }
+  .val.pos { color: var(--vert); } .val.neg { color: var(--rouge); }
+  .cat-ligne { padding: 11px 0; border-bottom: 1px solid var(--ligne); cursor: pointer; }
+  .cat-ligne:last-child { border-bottom: none; }
+  .cat-haut { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .cat-nom { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-chiffres { font-size: .84rem; color: var(--gris); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .jauge { position: relative; height: 8px; background: var(--champ); border-radius: 999px; margin: 7px 0 4px; overflow: hidden; }
+  .jauge > div { height: 100%; border-radius: 999px; transition: width .5s ease; }
+  .jauge .repere { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--texte); opacity: .35; }
+  .cat-etat { font-size: .78rem; }
+  .ok { color: var(--vert); } .attention { color: var(--orange); } .depasse { color: var(--rouge); font-weight: 700; }
+  .cat-detail { margin: 6px 0 0; padding-left: 6px; border-left: 3px solid var(--ligne); }
+
+  /* ---------- Analyse ---------- */
+  .conseil { border-radius: 14px; padding: 12px; margin-bottom: 10px; background: var(--champ); }
+  .conseil.haut { background: var(--rouge-clair); }
+  .conseil.bas { background: var(--vert-clair); }
+  .conseil.info { background: var(--orange-clair); }
+  .conseil .titre { font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .conseil .texte { font-size: .87rem; margin-top: 4px; }
+  .bilan-global > div { padding: 3px 0; }
+  .graph { position: relative; width: 100%; }
+  .graph svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .graph text { font-size: 10px; fill: var(--gris); }
+  .legende { display: flex; gap: 14px; justify-content: center; font-size: .8rem; color: var(--gris); margin-top: 6px; flex-wrap: wrap; }
+  .legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  /* ---------- Factures / Paies ---------- */
+  .filtres { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; scrollbar-width: none; padding: 2px; }
+  .filtres::-webkit-scrollbar { display: none; }
+  .filtres button { border: none; background: var(--carte); border-radius: 999px; padding: 8px 14px; font-weight: 650; font-size: .85rem;
+                    color: var(--gris); white-space: nowrap; box-shadow: var(--ombre); }
+  .filtres button.actif { background: var(--marque); color: #fff; }
+  .carte .filtres button { background: var(--champ); box-shadow: none; }
+  .carte .filtres button.actif { background: var(--marque); }
+  .badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-top: 3px; }
+  .badge.rouge { background: var(--rouge-clair); color: var(--rouge); }
+  .badge.orange { background: var(--orange-clair); color: var(--orange); }
+  .badge.vert { background: var(--vert-clair); color: var(--vert); }
+  .badge.bleu { background: var(--bleu-clair); color: var(--bleu); }
+  .badge.gris { background: var(--champ); color: var(--gris); }
+  .alerte-verif { background: var(--orange-clair); color: var(--orange); border-radius: 12px; padding: 9px 11px; font-size: .85rem; margin: 8px 0; }
+  .deux-boutons { display: flex; gap: 10px; }
+  .deux-boutons > * { flex: 1; margin-top: 0; }
+
+  /* ---------- Réglages ---------- */
+  .reg-ligne { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--ligne); }
+  .reg-ligne:last-child { border-bottom: none; }
+  .reg-ligne .milieu { flex: 1; min-width: 0; }
+  .reg-ligne.inactive { opacity: .45; }
+  .apropos { text-align: center; color: var(--gris); font-size: .8rem; padding: 8px 0 20px; }
+
+  /* ---------- Navigation du bas ---------- */
+  nav.bas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--carte); border-top: 1px solid var(--ligne);
+            display: flex; height: calc(var(--nav) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); }
+  nav.bas button { flex: 1; min-width: 0; border: none; background: none; font-size: .68rem; font-weight: 600; color: var(--gris);
+                   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; position: relative; }
+  nav.bas svg { width: 24px; height: 24px; }
+  nav.bas button.actif { color: var(--marque); }
+  @media (prefers-color-scheme: dark) { nav.bas button.actif { color: #34D399; } }
+  nav.bas button.actif::before { content: ''; position: absolute; top: 0; left: 30%; right: 30%; height: 3px; border-radius: 0 0 3px 3px; background: currentColor; }
+  .pastille { position: absolute; top: 7px; left: calc(50% + 6px); background: var(--rouge); color: #fff; font-size: .62rem; font-weight: 800;
+              border-radius: 999px; min-width: 17px; height: 17px; line-height: 17px; padding: 0 4px; text-align: center; }
+  body.clavier nav.bas { display: none; }
+
+  /* ---------- Feuille du bas (fenêtres) ---------- */
+  .fond { position: fixed; inset: 0; background: rgba(9, 14, 20, .5); z-index: 30; display: flex; align-items: flex-end; justify-content: center;
+          animation: fondu .2s ease-out; }
+  .feuille { background: var(--carte); width: 100%; max-width: 560px; border-radius: 22px 22px 0 0;
+             padding: 8px 16px calc(18px + env(safe-area-inset-bottom)); max-height: 92%; overflow-y: auto; overscroll-behavior: contain;
+             animation: monte .26s cubic-bezier(.2, .8, .2, 1); }
+  .feuille .poignee { width: 40px; height: 5px; border-radius: 3px; background: var(--ligne); margin: 2px auto 12px; }
+  .feuille h2 { margin: 0 0 6px; font-size: 1.12rem; }
+  .fond.ferme { animation: fondu .18s ease-in reverse forwards; }
+  .fond.ferme .feuille { animation: monte .18s ease-in reverse forwards; }
+  @keyframes fondu { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes monte { from { transform: translateY(100%); } to { transform: none; } }
+
+  /* ---------- Notifications ---------- */
+  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav) + env(safe-area-inset-bottom) + 14px);
+           background: var(--texte); color: var(--fond); padding: 12px 16px; border-radius: 14px; font-size: .92rem; font-weight: 600;
+           z-index: 40; width: max-content; max-width: 92%; box-shadow: 0 8px 24px rgba(0,0,0,.25); animation: fondu .2s; }
+  #toast.erreur { background: var(--rouge); color: #fff; }
+  #bandeauErreur { position: fixed; top: 0; left: 0; right: 0; z-index: 50; background: var(--rouge); color: #fff;
+                   padding: calc(env(safe-area-inset-top) + 10px) 14px 10px; font-size: .85rem; }
+  #bandeauErreur button { float: right; background: none; border: none; color: #fff; font-size: 1.1rem; }
+
+  /* ---------- Écrans de départ ---------- */
+  .ecran { position: fixed; inset: 0; z-index: 60; background: var(--fond); overflow-y: auto; display: flex; align-items: center; justify-content: center;
+           padding: calc(env(safe-area-inset-top) + 24px) 22px calc(env(safe-area-inset-bottom) + 24px); }
+  .ecran .contenu { max-width: 420px; width: 100%; text-align: center; }
+  .ecran img.logo { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.18); margin-bottom: 14px; }
+  .ecran h1 { margin: 0 0 8px; font-size: 1.5rem; letter-spacing: -.02em; }
+  .ecran p { color: var(--gris); }
+  .encadre { background: var(--carte); border-radius: 14px; padding: 12px 14px; text-align: left; font-size: .88rem; margin: 14px 0; box-shadow: var(--ombre); }
+  .etapes { text-align: left; margin: 12px 0; }
+  .etapes div { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; font-size: .92rem; }
+  .etapes .n { flex: 0 0 26px; height: 26px; border-radius: 50%; background: var(--marque); color: #fff; display: grid; place-items: center; font-size: .8rem; }
+  .lien { background: none; border: none; color: var(--gris); text-decoration: underline; margin-top: 18px; font-size: .9rem; }
+  #chargement { text-align: center; padding: 70px 20px; color: var(--gris); }
+  .spinner { width: 40px; height: 40px; margin: 0 auto 14px; border: 4px solid var(--marque-clair); border-top-color: var(--marque); border-radius: 50%; animation: tourne 1s linear infinite; }
+</style>
+</head>
+<body>
+
+<header class="entete" id="entete" hidden>
+  <div class="titres">
+    <h1 id="titreVue">Budget maison</h1>
+    <div class="sous" id="sousTitre"></div>
+  </div>
+  <span class="pilule" id="pastilleAttente" hidden></span>
+  <button class="rond" id="btnActualiser" aria-label="Actualiser">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+  </button>
+  <button class="rond" id="btnReglages" aria-label="Réglages">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<main>
+  <div id="chargement"><div class="spinner"></div><div id="texteChargement">Chargement…</div></div>
+
+  <!-- ===================== SAISIR ===================== -->
+  <section id="vueSaisie" hidden>
+    <div class="bandeau" id="bandeauMois"></div>
+    <div class="carte">
+      <div class="bascule" id="basculeType">
+        <button data-type="Dépense" class="actif">Dépense</button>
+        <button data-type="Revenu">Revenu</button>
+      </div>
+      <div class="zone-montant">
+        <input id="saisieMontant" inputmode="decimal" placeholder="0,00" autocomplete="off" enterkeyhint="done" aria-label="Montant">
+        <span>€</span>
+      </div>
+      <div id="zonePlusieurs">
+        <label class="case"><input type="checkbox" id="saisiePlusieurs"> 💳 Payé en plusieurs fois</label>
+        <div id="choixFois" hidden>
+          <div class="fois" id="boutonsFois"></div>
+          <p class="sous-titre" id="texteFois"></p>
+        </div>
+      </div>
+      <div class="grille-cat" id="saisieCategories"></div>
+      <input class="champ" id="saisieDescription" list="suggestions" placeholder="Description (ex : Leclerc)" autocomplete="off" maxlength="100" enterkeyhint="done">
+      <datalist id="suggestions"></datalist>
+      <div class="jours" id="choixJour">
+        <button data-jour="0">Aujourd’hui</button>
+        <button data-jour="-1">Hier</button>
+        <input class="champ" type="date" id="saisieDate" aria-label="Date">
+      </div>
+      <button class="btn" id="btnEnregistrer">Enregistrer</button>
+    </div>
+    <div class="carte">
+      <h2>Dernières saisies</h2>
+      <div id="dernieres"></div>
+    </div>
+  </section>
+
+  <!-- ===================== MOIS ===================== -->
+  <section id="vueMois" hidden>
+    <div class="nav-mois">
+      <button id="moisPrec" aria-label="Mois précédent">‹</button>
+      <strong id="moisTitre"></strong>
+      <button id="moisSuiv" aria-label="Mois suivant">›</button>
+    </div>
+    <div class="resume" id="moisResume"></div>
+    <div class="carte">
+      <h2>Dépenses par catégorie</h2>
+      <p class="sous-titre" id="moisLegende"></p>
+      <div id="moisDepenses"></div>
+    </div>
+    <div class="carte">
+      <h2>Revenus</h2>
+      <div id="moisRevenus"></div>
+    </div>
+    <div class="carte">
+      <h2>Toutes les opérations</h2>
+      <div id="moisOperations"></div>
+    </div>
+  </section>
+
+  <!-- ===================== ANALYSE (conseils + évolution) ===================== -->
+  <section id="vueAnalyse" hidden>
+    <div class="bascule" id="basculeAnalyse" style="margin-bottom:14px">
+      <button data-onglet="conseils" class="actif">Conseils</button>
+      <button data-onglet="evolution">Évolution</button>
+    </div>
+    <div id="conseilsContenu"></div>
+    <div id="evolutionContenu" hidden>
+      <div class="carte">
+        <h2>Dépenses et revenus par mois</h2>
+        <div class="graph" id="graphMois"></div>
+      </div>
+      <div class="carte">
+        <h2>Solde en fin de mois</h2>
+        <div class="graph" id="graphSolde"></div>
+      </div>
+      <div class="carte">
+        <h2>Une catégorie</h2>
+        <select class="champ" id="evoCategorie"></select>
+        <div class="graph" style="margin-top:12px" id="graphCategorie"></div>
+      </div>
+      <p class="vide" id="evoInfo"></p>
+    </div>
+  </section>
+
+  <!-- ===================== FACTURES ===================== -->
+  <section id="vueFactures" hidden>
+    <div class="resume" id="factResume"></div>
+    <div class="carte">
+      <div class="deux-boutons">
+        <label class="btn" id="btnPhotoFacture">📷 Ajouter
+          <input type="file" id="factFichier" accept="image/*,application/pdf" hidden>
+        </label>
+        <button class="btn secondaire" id="btnSynchroFactures">🔄 Vérifier mes mails</button>
+      </div>
+      <p class="sous-titre" style="margin:10px 0 0" id="factInfo"></p>
+    </div>
+    <div class="filtres" id="factFiltres"></div>
+    <div class="carte"><div id="factListe"></div></div>
+  </section>
+
+  <!-- ===================== PAIES ===================== -->
+  <section id="vuePaies" hidden>
+    <div class="resume" id="paieResume"></div>
+    <div class="carte" id="paieBudget" hidden></div>
+    <div class="carte">
+      <h2>Évolution</h2>
+      <div class="filtres" id="paieCourbes"></div>
+      <div class="graph" id="graphPaie"></div>
+      <div id="paieAugmentations"></div>
+    </div>
+    <div class="carte">
+      <h2>Récap pour les impôts</h2>
+      <select class="champ" id="paieAnnee"></select>
+      <div id="paieImpots"></div>
+    </div>
+    <div class="carte">
+      <h2>Congés payés</h2>
+      <div id="paieConges"></div>
+    </div>
+    <div class="carte">
+      <label class="btn" style="margin:0">📄 Ajouter un bulletin
+        <input type="file" id="paieFichier" accept="application/pdf,image/*" hidden>
+      </label>
+      <h2 style="margin-top:18px">Mes bulletins</h2>
+      <div id="paieListe"></div>
+    </div>
+  </section>
+
+  <!-- ===================== RÉGLAGES ===================== -->
+  <section id="vueReglages" hidden>
+    <div class="carte">
+      <h2>Catégories et budgets</h2>
+      <p class="sous-titre">Un changement de budget s’applique à partir du mois en cours.</p>
+      <h3>Dépenses</h3>
+      <div id="regCatDepenses"></div>
+      <h3>Revenus</h3>
+      <div id="regCatRevenus"></div>
+      <button class="btn secondaire" id="btnNouvelleCat">＋ Ajouter une catégorie</button>
+    </div>
+    <div class="carte">
+      <h2>Charges fixes</h2>
+      <p class="sous-titre">Ajoutées automatiquement chaque mois, le jour indiqué.</p>
+      <div id="regCharges"></div>
+      <button class="btn secondaire" id="btnNouvelleCharge">＋ Ajouter une charge fixe</button>
+    </div>
+    <div class="carte">
+      <h2>Paiements en plusieurs fois</h2>
+      <p class="sous-titre">S’arrêtent tout seuls après la dernière échéance. Pour en créer un : écran Saisir → « Payé en plusieurs fois ».</p>
+      <div id="regEcheances"></div>
+    </div>
+    <div class="carte">
+      <h2>Solde de départ</h2>
+      <p class="sous-titre">Le solde du compte à une date donnée : sert à calculer le solde de chaque mois.</p>
+      <div class="ligne-champs">
+        <label class="etiquette">Solde (€)<input class="champ" id="regSolde" inputmode="decimal"></label>
+        <label class="etiquette">Au<input class="champ" type="date" id="regDateSolde"></label>
+      </div>
+      <button class="btn" id="btnSauverSolde">Enregistrer le solde</button>
+    </div>
+    <div class="carte">
+      <h2>Compte</h2>
+      <div class="info" id="regCompte"></div>
+      <a id="lienSheet" target="_blank" rel="noopener" class="btn secondaire">📄 Ouvrir le Google Sheet</a>
+      <button class="btn secondaire" id="btnInstallerReg" hidden>📲 Installer l’appli</button>
+      <button class="btn danger" id="btnDeconnexion">Se déconnecter</button>
+    </div>
+    <div class="apropos" id="apropos"></div>
+  </section>
+</main>
+
+<nav class="bas" id="navBas" hidden>
+  <button data-vue="vueSaisie" class="actif">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Saisir</button>
+  <button data-vue="vueMois">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Mois</button>
+  <button data-vue="vueAnalyse">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Analyse</button>
+  <button data-vue="vueFactures">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15l-3-2-3 2-3-2-3 2-2-1.5V2z"/><path d="M9 9h6M9 13h6"/></svg><b class="pastille" id="pastilleFactures" hidden></b>Factures</button>
+  <button data-vue="vuePaies">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>Paies</button>
+</nav>
+
+<div class="fond" id="fondFeuille" hidden><div class="feuille" id="feuille" role="dialog" aria-modal="true"></div></div>
+<div id="toast" hidden></div>
+<div id="bandeauErreur" hidden><button id="fermerBandeau" aria-label="Fermer">✕</button><span></span></div>
+<div class="ecran" id="ecranDepart" hidden><div class="contenu" id="ecranContenu"></div></div>
+
+<script src="config.js"></script>
+<script src="donnees.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
