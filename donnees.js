@@ -139,14 +139,14 @@
       oublierBibliotheque();
     }
   };
-  function oublierBibliotheque() { ecrire('cache', null); ecrire('attente', null); CTX = null; }
+  function oublierBibliotheque() { ecrire('cache', null); ecrire('cache.perso', null); ecrire('attente', null); ecrire('perso', null); CTXS = {}; }
 
   /* ---------------------------------------------------------------- Appels Google */
   function messageErreur(statut, j) {
     var m = (j && j.error && j.error.message) || '';
     if (statut === 403 && /has not been used|is disabled|not enabled/i.test(m)) return 'L’API Google Sheets n’est pas activée dans Google Cloud.';
     if (statut === 403) return 'Ce compte Google n’a pas accès au fichier « Budget maison ». Demande à Alexandre de te le partager (Éditeur).';
-    if (statut === 404) return 'Fichier « Budget maison » introuvable. ID cherché : ' + C.SHEET_ID + ' — vérifie SHEET_ID dans config.js.';
+    if (statut === 404) return 'Fichier « Budget maison » introuvable. ID cherché : ' + courant + ' — vérifie SHEET_ID dans config.js.';
     if (statut === 429) return 'Google demande de patienter un peu. Réessaie dans une minute.';
     return 'Erreur Google (' + statut + ')' + (m ? ' : ' + m : '');
   }
@@ -169,19 +169,35 @@
 
 
   /* ---------------------------------------------------------------- Le Google Sheet « Budget maison » */
-  var CTX = null;   /* { onglets: { nom: sheetId } } */
+  /* Deux fichiers possibles : le budget commun (config.js) et le budget perso, privé, de la personne connectée */
+  var CTXS = {};          /* id du fichier → { onglets: { nom: sheetId } } */
+  var courant = C.SHEET_ID, CTX = null;
+  function idDe(compte) {
+    if (compte !== 'perso') return C.SHEET_ID;
+    var p = lire('perso', null), c = Auth.compte() || {};
+    if (!p || !p.id || String(p.email).toLowerCase() !== String(c.email).toLowerCase()) throw erreur('Pas de budget perso sur ce compte.');
+    return p.id;
+  }
+  /* Une opération à la fois (évite qu'une mise à jour du commun se mélange avec une du perso) */
+  var file = Promise.resolve();
+  function enFile(compte, fn) {
+    var p = file.then(function () { courant = idDe(compte); CTX = CTXS[courant] || null; return fn(); });
+    file = p.catch(function () {});
+    return p;
+  }
   var BRUT = 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER';
-  function idSheet() { return C.SHEET_ID; }
+  function idSheet() { return courant; }
   function plage(onglet, a1) { return '\'' + onglet + '\'!' + a1; }
   function urlValeurs(r) { return SHEETS + '/' + idSheet() + '/values/' + encodeURIComponent(r); }
 
   function preparer() {
     if (/A_REMPLACER/.test(C.SHEET_ID)) return Promise.reject(erreur('L’appli n’est pas encore configurée (ID du Google Sheet dans config.js).'));
     if (CTX) return Promise.resolve(CTX);
+    var id = courant;
     return gapi('GET', SHEETS + '/' + idSheet() + '?fields=' + encodeURIComponent('sheets.properties(sheetId,title)')).then(function (j) {
       var onglets = {};
       (j.sheets || []).forEach(function (s) { onglets[s.properties.title] = s.properties.sheetId; });
-      CTX = { onglets: onglets };
+      CTX = CTXS[id] = { onglets: onglets };
       /* Une fois par ouverture : colonnes Date et Saisi le affichées en dates (les nouvelles lignes aussi) */
       var t = onglets[ONGLETS.TRANSACTIONS];
       if (t === undefined) return CTX;
@@ -317,7 +333,7 @@
         montant: Number(r[5]) || 0, saisiPar: texte(r[6]), origine: texte(r[8]) };
     }).filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x.date); });
     /* Saisies faites sans réseau, pas encore envoyées */
-    attente().forEach(function (a) {
+    attente().filter(function (a) { return (a.compte || 'commun') === compteCourant; }).forEach(function (a) {
       transactions.push({ id: a.id, date: a.date, type: a.type, categorie: a.categorie, description: a.description || a.categorie,
         montant: Number(a.montant) || 0, saisiPar: u.prenom, origine: 'Saisie', enAttente: true });
     });
@@ -339,7 +355,13 @@
       dateSoldeInitial: params['Date du solde initial'] ? dateTexte(params['Date du solde initial']) : DATE_SOLDE_DEFAUT,
       aujourdHui: isoDe(new Date()),
       urlSheet: 'https://docs.google.com/spreadsheets/d/' + idSheet() + '/edit',
-      email: u.email
+      email: u.email,
+      compte: compteCourant,
+      nomCompte: texte(params['Nom du compte'] || ''),
+      ongletPaies: !!(CTX && CTX.onglets[ONGLETS.PAIES] !== undefined),
+      iconeCompte: texte(params['Icône du compte'] || ''),
+      /* ID du budget perso de la personne connectée (noté dans les Paramètres du commun) */
+      persoId: compteCourant === 'commun' ? texte(params['Budget perso ' + u.email] || '') : ''
     };
   }
 
@@ -454,6 +476,13 @@
       if (!isFinite(solde)) throw erreurUtilisateur('Solde invalide.');
       var date = serie(p.dateSoldeInitial);
       return ecrireParam('Solde initial', Math.round(solde * 100) / 100).then(function () { return ecrireParam('Date du solde initial', date); });
+    },
+
+    /* Nom et icône du compte (écran de choix, en-tête) */
+    sauverCompte: function (c) {
+      var nom = String(c.nom || '').trim().slice(0, 30), icone = String(c.icone || '').trim().slice(0, 8);
+      if (!nom) throw erreurUtilisateur('Donne un nom au compte.');
+      return ecrireParam('Nom du compte', nom).then(function () { return ecrireParam('Icône du compte', icone); });
     },
 
     /* Factures */
@@ -628,8 +657,8 @@
     function retirer(id) { ecrire('attente', attente().filter(function (x) { return x.id !== id; })); }
     function suivant() {
       var l = attente();
-      if (!l.length) return Promise.resolve(true);
-      var t = l[0];
+      var t = l.filter(function (x) { return (x.compte || 'commun') === compteCourant; })[0];
+      if (!t) return Promise.resolve(true);
       if (deja[t.id]) { retirer(t.id); return suivant(); }
       return Promise.resolve().then(function () { return OPS.ajouterTransaction(t, u); }).then(function () {
         retirer(t.id); deja[t.id] = true;
@@ -648,20 +677,126 @@
 
   /* ---------------------------------------------------------------- Ce que voit l'interface
      executer(nom, args) : fait l'opération puis relit tout, comme l'ancien serveur ({ ok, etat }) */
-  function executer(nom, args) {
+  var compteCourant = 'commun';
+  function executer(nom, args, compte) {
     if (!OPS[nom]) return Promise.reject(erreur('Opération inconnue : ' + nom));
-    var u;
-    return lireTout().then(function (t) {
-      u = utilisateur(t);
-      return envoyerAttente(u).catch(function (e) { if (e.code === 'connexion' || e.reseau) throw e; });
-    }).then(function () {
-      return Promise.resolve().then(function () { return OPS[nom].apply(null, (args || []).concat([u])); });
-    }).then(function () { return lireTout(); }).then(function (t) {
-      var etat = etatDepuis(t);
-      ecrire('cache', etat);
-      if (refusees.length) { etat.refusees = refusees; refusees = []; }
-      return etat;
+    compte = compte === 'perso' ? 'perso' : 'commun';
+    return enFile(compte, function () {
+      compteCourant = compte;
+      var u;
+      return lireTout().then(function (t) {
+        u = utilisateur(t);
+        return envoyerAttente(u).catch(function (e) { if (e.code === 'connexion' || e.reseau) throw e; });
+      }).then(function () {
+        /* Le perso n'a pas de déclencheur Apps Script : ses charges fixes sont ajoutées à l'ouverture */
+        return compte === 'perso' ? genererChargesFixes() : null;
+      }).then(function () {
+        return OPS[nom].apply(null, (args || []).concat([u]));
+      }).then(function (res) { return lireTout().then(function (t) { return [t, res]; }); }).then(function (x) {
+        var etat = etatDepuis(x[0]);
+        if (x[1] && x[1].persoId) etat.persoId = x[1].persoId;
+        ecrire(compte === 'perso' ? 'cache.perso' : 'cache', etat);
+        if (refusees.length) { etat.refusees = refusees; refusees = []; }
+        return etat;
+      });
     });
+  }
+
+  /* Même règle que l'ancien script : charges actives, jour arrivé, pas encore faites ce mois-ci, pas terminées */
+  function genererChargesFixes() {
+    return lireValeurs(ONGLETS.FIXES, 'A2:I').then(function (lignes) {
+      var d = new Date(), mois = moisCourant(), jourCourant = d.getDate();
+      var dernierJour = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      var nouvelles = [], marques = [];
+      lignes.forEach(function (r, i) {
+        if (!texte(r[0]) || !estOui(r[1])) return;
+        if (moisTexte(r[7]) >= mois) return;
+        var fin = moisTexte(r[8]);
+        if (fin && mois > fin) return;
+        var jour = Math.min(Math.max(1, Number(r[2]) || 1), dernierJour);
+        if (jourCourant < jour) return;
+        nouvelles.push([nouvelId('T'), serie(mois + '-' + deux(jour)), texte(r[3]), texte(r[4]), texte(r[5]), Number(r[6]) || 0,
+          'Automatique', serieMaintenant(), fin ? 'Échéance' : 'Charge fixe']);
+        marques.push({ range: plage(ONGLETS.FIXES, 'H' + (i + 2)), values: [[mois]] });
+      });
+      if (!nouvelles.length) return null;
+      return ajouterLignes(ONGLETS.TRANSACTIONS, 'A:I', nouvelles).then(function () { return ecrirePlusieurs(marques); });
+    });
+  }
+
+  /* ---------------------------------------------------------------- Budget perso : création */
+  var CATEGORIES_PERSO = [['⛽', 'Carburant'], ['🍽️', 'Restaurants'], ['🎮', 'Loisirs'], ['👕', 'Shopping'], ['📱', 'Abonnements'],
+    ['🎁', 'Cadeaux'], ['📦', 'Divers']];
+  OPS.creerPerso = function (u) {
+    var c = Auth.compte() || {}, email = String(c.email || u.email).toLowerCase(), commun = courant;
+    var titres = [ONGLETS.TRANSACTIONS, ONGLETS.CATEGORIES, ONGLETS.BUDGETS, ONGLETS.FIXES, ONGLETS.PARAMS, ONGLETS.UTILISATEURS];
+    var id;
+    return gapi('POST', SHEETS, { properties: { title: 'Budget perso – ' + u.prenom, locale: 'fr_FR' },
+      sheets: titres.map(function (t, i) { return { properties: { title: t, index: i } }; }) }).then(function (j) {
+      id = j.spreadsheetId;
+      courant = id; CTX = null;
+      var cats = CATEGORIES_PERSO.map(function (x, i) { return [x[1], 'Dépense', x[0], i + 1, true]; }).concat([['Autres revenus', 'Revenu', '💶', CATEGORIES_PERSO.length + 1, true]]);
+      return ecrirePlusieurs([
+        { range: plage(ONGLETS.TRANSACTIONS, 'A1:I1'), values: [['ID', 'Date', 'Type', 'Catégorie', 'Description', 'Montant', 'Saisi par', 'Saisi le', 'Origine']] },
+        { range: plage(ONGLETS.CATEGORIES, 'A1:E' + (cats.length + 1)), values: [['Catégorie', 'Type', 'Icône', 'Ordre', 'Active']].concat(cats) },
+        { range: plage(ONGLETS.BUDGETS, 'A1:C1'), values: [['Catégorie', 'À partir de', 'Montant']] },
+        { range: plage(ONGLETS.FIXES, 'A1:I1'), values: [['ID', 'Active', 'Jour', 'Type', 'Catégorie', 'Description', 'Montant', 'Dernier mois généré', 'Fin']] },
+        { range: plage(ONGLETS.PARAMS, 'A1:B3'), values: [['Paramètre', 'Valeur'], ['Solde initial', 0], ['Date du solde initial', serie(isoDe(new Date()))]] },
+        { range: plage(ONGLETS.UTILISATEURS, 'A1:B2'), values: [['Email', 'Prénom'], [email, u.prenom]] }
+      ]).then(function () {
+        var reqs = [];
+        cats.forEach(function (x, i) { reqs.push(caseACocher(ONGLETS.CATEGORIES, i + 2, 5)); });
+        reqs.push({ repeatCell: { range: { sheetId: CTX.onglets[ONGLETS.PARAMS], startRowIndex: 2, endRowIndex: 3, startColumnIndex: 1, endColumnIndex: 2 },
+          cell: { userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'dd/mm/yyyy' } } }, fields: 'userEnteredFormat.numberFormat' } });
+        return majFeuille(reqs).catch(function () {});
+      });
+    }).then(function () {
+      courant = commun; CTX = CTXS[commun] || null;
+      return ecrireParam('Budget perso ' + email, id);
+    }).then(function () {
+      ecrire('perso', { email: email, id: id });
+      return { persoId: id };
+    });
+  };
+
+  /* ---------------------------------------------------------------- Virement entre les deux comptes
+     Une dépense « Virement vers … » d'un côté, un revenu « Virement depuis … » de l'autre (ou deux charges fixes). */
+  var NOMS_COMPTES = { commun: 'le commun', perso: 'le perso' };
+  function cotéVirement(compte, type, categorie, v) {
+    return enFile(compte, function () {
+      compteCourant = compte;
+      var u;
+      return lireTout().then(function (t) {
+        u = utilisateur(t);
+        var existe = t[ONGLETS.CATEGORIES].filter(function (r) { return texte(r[0]) === categorie; })[0];
+        if (existe && texte(existe[1]) !== type) throw erreurUtilisateur('La catégorie « ' + categorie + ' » existe déjà avec un autre type.');
+        if (existe && !estOui(existe[4])) {
+          return trouverLigne(ONGLETS.CATEGORIES, categorie).then(function (l) { return ecrirePlusieurs([{ range: plage(ONGLETS.CATEGORIES, 'E' + l), values: [[true]] }]); });
+        }
+        return existe ? null : OPS.sauverCategorie({ nom: categorie, type: type, icone: '🔁', budget: 0 });
+      }).then(function () {
+        /* virement mensuel : le budget (ou le revenu prévu) de la catégorie = son montant */
+        return v.mensuel ? OPS.sauverBudget(categorie, v.montant) : null;
+      }).then(function () { return lireTout(); }).then(function () {
+        var desc = v.description || categorie;
+        if (v.mensuel) return OPS.sauverCharge({ description: desc, type: type, categorie: categorie, montant: v.montant, jour: Number(String(v.date).slice(8, 10)) || 1, active: true, ceMois: true, fin: '' }, u);
+        return OPS.ajouterTransaction({ type: type, categorie: categorie, montant: v.montant, description: desc, date: v.date }, u);
+      }).then(function () { return lireTout(); }).then(function (t) {
+        var etat = etatDepuis(t);
+        ecrire(compte === 'perso' ? 'cache.perso' : 'cache', etat);
+        return etat;
+      });
+    });
+  }
+  function virement(v) {
+    var de = v.de === 'perso' ? 'perso' : 'commun', vers = de === 'perso' ? 'commun' : 'perso';
+    try { idDe('perso'); } catch (e) { return Promise.reject(e); }
+    if (!(Number(v.montant) > 0)) return Promise.reject(erreurUtilisateur('Indique un montant.'));
+    var res = {};
+    return cotéVirement(de, 'Dépense', 'Virement vers ' + NOMS_COMPTES[vers].replace('le ', ''), v).then(function (e) {
+      res[de] = e;
+      return cotéVirement(vers, 'Revenu', 'Virement depuis ' + NOMS_COMPTES[de].replace('le ', ''), v);
+    }).then(function (e) { res[vers] = e; return res; });
   }
 
   window.Donnees = {
@@ -670,9 +805,14 @@
     executer: executer,
     /* photo de facture / bulletin : envoi seul, sans relire tout le Sheet à chaque fichier */
     envoyerFichier: function (nom, f) { return OPS[nom](f); },
-    lireCache: function () { return lire('cache', null); },
-    ecrireCache: function (e) { ecrire('cache', e); },
+    lireCache: function (compte) { return lire(compte === 'perso' ? 'cache.perso' : 'cache', null); },
+    ecrireCache: function (e, compte) { ecrire(compte === 'perso' ? 'cache.perso' : 'cache', e); },
+    virement: virement,
+    /* budget perso de la personne connectée : connu par les Paramètres du commun */
+    definirPerso: function (id) { var c = Auth.compte() || {}; if (id) ecrire('perso', { email: c.email, id: id }); else ecrire('perso', null); },
+    aPerso: function () { try { idDe('perso'); return true; } catch (e) { return false; } },
     mettreEnAttente: mettreEnAttente,
+    sheetCommun: C.SHEET_ID,
     attente: function () { return attente().length; },
     nouvelId: nouvelId,
     memoire: { lire: lire, ecrire: ecrire }

@@ -53,7 +53,29 @@
     padding: calc(env(safe-area-inset-top) + 10px) 16px 12px;
     display: flex; align-items: center; gap: 12px;
   }
+  .entete { flex-wrap: wrap; }
   .entete .titres { flex: 1; min-width: 0; }
+  .comptes { flex-basis: 100%; display: flex; background: rgba(0,0,0,.2); border-radius: 12px; padding: 3px; }
+  .comptes button { flex: 1; min-width: 0; border: none; background: none; color: rgba(255,255,255,.85); padding: 7px 6px; border-radius: 9px;
+                    font-weight: 700; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .comptes button.actif { background: #fff; color: var(--marque); }
+  /* Compte perso : tout passe en indigo, pour ne jamais confondre les deux comptes */
+  body.perso { --marque: #4338CA; --marque-fonce: #3730A3; --marque-clair: #E8E7FB; }
+  /* Écran « Quel compte ? » */
+  .choix-compte { display: flex; align-items: center; gap: 14px; width: 100%; border: none; border-radius: 20px; padding: 18px; margin: 12px 0 0;
+                  color: #fff; text-align: left; box-shadow: 0 8px 24px rgba(0,0,0,.18); transition: transform .08s; }
+  .choix-compte:active { transform: scale(.98); }
+  .choix-compte.commun { background: linear-gradient(135deg, #047857, #065F46); }
+  .choix-compte.perso { background: linear-gradient(135deg, #4338CA, #3730A3); }
+  .choix-compte .ic { font-size: 2.1rem; width: 56px; height: 56px; border-radius: 16px; background: rgba(255,255,255,.18); display: grid; place-items: center; flex: 0 0 auto; }
+  .choix-compte .nom { font-size: 1.15rem; font-weight: 800; }
+  .choix-compte .det { font-size: .88rem; opacity: .9; }
+  .choix-compte.dernier { outline: 3px solid var(--texte); outline-offset: 3px; }
+  img.ic-img { width: 1.25em; height: 1.25em; object-fit: contain; vertical-align: -.25em; border-radius: 4px; }
+  .choix-compte .ic img.ic-img { width: 40px; height: 40px; border-radius: 8px; }
+  .icones-choix { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .icones-choix button { width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--ligne); background: var(--carte); font-size: 1.3rem; }
+  .icones-choix button.choisie { border-color: var(--marque); background: var(--marque-clair); }
   .entete h1 { margin: 0; font-size: 1.15rem; font-weight: 750; letter-spacing: -.01em; }
   .entete .sous { font-size: .8rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rond { width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,.16); color: #fff;
@@ -72,6 +94,7 @@
   .carte h2 { font-size: 1rem; margin: 0 0 12px; font-weight: 750; letter-spacing: -.01em; }
   .carte h3 { font-size: .82rem; margin: 16px 0 6px; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; }
   .sous-titre { color: var(--gris); font-size: .86rem; margin: -6px 0 12px; }
+  .btn + .sous-titre { margin-top: 8px; }
   .info { font-size: .8rem; color: var(--gris); }
   .vide { color: var(--gris); text-align: center; padding: 14px 0; font-size: .92rem; margin: 0; }
 
@@ -120,6 +143,11 @@
   .bascule button.actif { background: var(--carte); color: var(--texte); box-shadow: 0 1px 4px rgba(0,0,0,.1); }
   .bascule button.actif[data-type="Dépense"] { color: var(--rouge); }
   .bascule button.actif[data-type="Revenu"] { color: var(--vert); }
+  .bascule button.actif[data-type="Virement"] { color: var(--bleu); }
+  .sens { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+  .sens button { border: 1.5px solid var(--ligne); background: var(--carte); border-radius: 12px; padding: 12px; font-weight: 650; text-align: left; }
+  .sens button.choisie { border-color: var(--marque); background: var(--marque-clair); }
+  #zoneVirement .case { margin-top: 12px; }
   .bascule button.actif[data-onglet] { color: var(--marque); }
   @media (prefers-color-scheme: dark) { .bascule button.actif[data-onglet] { color: #6EE7B7; } }
   .zone-montant { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin: 18px 0 6px; }
@@ -212,6 +240,16 @@
   .badge.bleu { background: var(--bleu-clair); color: var(--bleu); }
   .badge.gris { background: var(--champ); color: var(--gris); }
   .alerte-verif { background: var(--orange-clair); color: var(--orange); border-radius: 12px; padding: 9px 11px; font-size: .85rem; margin: 8px 0; }
+  .suivi { border: 1.5px solid var(--marque); }
+  .suivi .barre { height: 8px; background: var(--champ); border-radius: 999px; overflow: hidden; margin: 4px 0 10px; }
+  .suivi .barre > div { height: 100%; background: var(--marque); border-radius: 999px; transition: width .4s ease; }
+  .suivi .fichiers { max-height: 220px; overflow-y: auto; }
+  .suivi .fich { display: flex; gap: 8px; font-size: .84rem; padding: 4px 0; border-bottom: 1px solid var(--ligne); }
+  .suivi .fich:last-child { border-bottom: none; }
+  .suivi .fich .nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .suivi .fich.refus .nom { white-space: normal; color: var(--orange); }
+  .suivi .op .badge { margin-left: 6px; }
+  label.btn:has(input:disabled) { opacity: .55; pointer-events: none; }
   .deux-boutons { display: flex; gap: 10px; }
   .deux-boutons > * { flex: 1; margin-top: 0; }
 
@@ -229,7 +267,8 @@
                    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; position: relative; }
   nav.bas svg { width: 24px; height: 24px; }
   nav.bas button.actif { color: var(--marque); }
-  @media (prefers-color-scheme: dark) { nav.bas button.actif { color: #34D399; } }
+  @media (prefers-color-scheme: dark) { nav.bas button.actif { color: #34D399; } body.perso nav.bas button.actif { color: #A5B4FC; }
+    body.perso { --marque-clair: #221F52; } body.perso .btn-petit { color: #C7D2FE; } body.perso .bascule button.actif[data-onglet] { color: #A5B4FC; } }
   nav.bas button.actif::before { content: ''; position: absolute; top: 0; left: 30%; right: 30%; height: 3px; border-radius: 0 0 3px 3px; background: currentColor; }
   .pastille { position: absolute; top: 7px; left: calc(50% + 6px); background: var(--rouge); color: #fff; font-size: .62rem; font-weight: 800;
               border-radius: 999px; min-width: 17px; height: 17px; line-height: 17px; padding: 0 4px; text-align: center; }
@@ -287,6 +326,10 @@
   <button class="rond" id="btnReglages" aria-label="Réglages">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
   </button>
+  <div class="comptes" id="choixCompte" hidden>
+    <button data-compte="commun"></button>
+    <button data-compte="perso"></button>
+  </div>
 </header>
 
 <main>
@@ -299,10 +342,19 @@
       <div class="bascule" id="basculeType">
         <button data-type="Dépense" class="actif">Dépense</button>
         <button data-type="Revenu">Revenu</button>
+        <button data-type="Virement" id="btnTypeVirement" hidden>Virement</button>
       </div>
       <div class="zone-montant">
         <input id="saisieMontant" inputmode="decimal" placeholder="0,00" autocomplete="off" enterkeyhint="done" aria-label="Montant">
         <span>€</span>
+      </div>
+      <div id="zoneVirement" hidden>
+        <div class="sens" id="sensVirement">
+          <button type="button" data-de="commun"></button>
+          <button type="button" data-de="perso"></button>
+        </div>
+        <label class="case"><input type="checkbox" id="virementMensuel"> 🔁 Tous les mois</label>
+        <p class="sous-titre" id="texteVirement" style="margin:8px 0 0"></p>
       </div>
       <div id="zonePlusieurs">
         <label class="case"><input type="checkbox" id="saisiePlusieurs"> 💳 Payé en plusieurs fois</label>
@@ -378,6 +430,7 @@
   <!-- ===================== FACTURES ===================== -->
   <section id="vueFactures" hidden>
     <div class="resume" id="factResume"></div>
+    <div class="carte suivi" id="suiviFacture" hidden></div>
     <div class="carte">
       <div class="deux-boutons">
         <label class="btn" id="btnPhotoFacture">📷 Ajouter
@@ -394,6 +447,7 @@
   <!-- ===================== PAIES ===================== -->
   <section id="vuePaies" hidden>
     <div class="resume" id="paieResume"></div>
+    <div class="carte suivi" id="suiviPaie" hidden></div>
     <div class="carte" id="paieBudget" hidden></div>
     <div class="carte">
       <h2>Évolution</h2>
@@ -450,6 +504,14 @@
       </div>
       <button class="btn" id="btnSauverSolde">Enregistrer le solde</button>
     </div>
+    <div class="carte">
+      <h2 id="regCompteTitre">Ce compte</h2>
+      <p class="sous-titre">Le nom et l’icône affichés à l’ouverture de l’appli et en haut de l’écran.</p>
+      <label class="etiquette">Nom du compte<input class="champ" id="regNomCompte" maxlength="30" placeholder="ex : nom de la banque"></label>
+      <div class="icones-choix" id="regIconeCompte"></div>
+      <button class="btn" id="btnSauverCompte">Enregistrer le nom</button>
+    </div>
+    <div class="carte" id="regPerso" hidden></div>
     <div class="carte">
       <h2>Compte</h2>
       <div class="info" id="regCompte"></div>

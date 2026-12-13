@@ -1,7 +1,7 @@
 /* Budget maison — garde l'appli sur le téléphone pour qu'elle s'ouvre instantanément, même sans réseau.
    La nouvelle version (si elle existe) est téléchargée en arrière-plan et utilisée à l'ouverture suivante.
    Changer VERSION à chaque mise à jour du site. */
-var VERSION = 'budget-maison-8.0.1';
+var VERSION = 'budget-maison-8.2.0';
 var FICHIERS = ['./', 'index.html', 'app.js', 'donnees.js', 'config.js', 'manifest.webmanifest',
   'icones/icone-192.png', 'icones/icone-512.png', 'icones/apple-touch-icon.png'];
 

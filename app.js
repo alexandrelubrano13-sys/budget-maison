@@ -3,7 +3,7 @@
    ===================================================================== */
 (function () {
   'use strict';
-  var VERSION_APPLI = '8.0.1';
+  var VERSION_APPLI = '8.2.0';
   const NB_MOIS_CONSEILS = 3;     // mois complets analysés pour les conseils
   const NB_MOIS_GRAPHES = 12;     // mois affichés dans Évolution
   const SEUIL_ATTENTION = 0.8;    // jauge orange à partir de 80 % du budget
@@ -20,7 +20,23 @@
   window.addEventListener('error', e => afficherErreur('Erreur : ' + (e.message || e.error)));
   window.addEventListener('unhandledrejection', e => afficherErreur('Erreur : ' + (e.reason && e.reason.message ? e.reason.message : e.reason)));
 
-  let etat = null;
+  let etat = null;                         // le budget affiché (commun ou perso)
+  const etats = { commun: null, perso: null };
+  let compte = 'commun';
+  const COMPTE_DEFAUT = { commun: { nom: 'Compte commun', icone: '🏠' }, perso: { nom: 'Compte perso', icone: '👤' } };
+  const nomCompte = c => (etats[c] && etats[c].nomCompte) || COMPTE_DEFAUT[c].nom;
+  const iconeCompte = c => (etats[c] && etats[c].iconeCompte) || COMPTE_DEFAUT[c].icone;
+  /** Icône du compte en HTML : l'image indiquée dans config.js (IMAGES_COMPTES) si elle existe, sinon l'émoji choisi. */
+  const echapper = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  function iconeHtml(c) {
+    const img = (window.CONFIG.IMAGES_COMPTES || {})[c];
+    return img ? `<img class="ic-img" src="${echapper(img)}" alt="">` : echapper(iconeCompte(c));
+  }
+  /** Exécute fn avec un autre budget comme « etat » (ex. : les Paies, rangées dans le commun, vues depuis le perso). */
+  function avecEtat(e, fn) { const garde = etat; etat = e || etat; try { return fn(); } finally { etat = garde; } }
+  /** Les bulletins : dans le budget perso s'il a un onglet « Paies » (rangés là par le moteur), sinon dans le commun. */
+  const comptePaies = () => (etats.perso && etats.perso.ongletPaies ? 'perso' : 'commun');
+  const avecPaies = fn => (compte === comptePaies() ? fn() : avecEtat(etats[comptePaies()], fn));
   let vueActive = 'vueSaisie';
   let ongletAnalyse = 'conseils';
   let typeSaisie = 'Dépense';
@@ -123,22 +139,37 @@
   // ============================================================
   function preparerEtat(e) {
     e.aujourdHui = isoDe(new Date());   // le cache peut dater d'hier
+    if (!e.compte) e.compte = 'commun';   // cache d'une version précédente
     return e;
   }
+  /** Un budget relu du Google Sheet arrive. */
+  function recevoir(e) {
+    preparerEtat(e);
+    etats[e.compte] = e;
+    if (e.compte === 'commun') D.definirPerso(e.persoId);
+    if (e.compte === compte) etat = e;
+  }
+  // Factures et bulletins sont rangés dans le budget commun (le moteur écrit là)
+  const OPS_COMMUN = ['modifierFacture', 'marquerPayee', 'annulerPaiement', 'supprimerFacture', 'lancerSynchroFactures', 'creerPerso'];
+  const OPS_PAIES = ['modifierPaie', 'supprimerPaie'];
   /** Même usage que l'ancien google.script.run : fait l'opération et recharge tout. */
   function appel(nom, ...args) {
+    const c = OPS_COMMUN.indexOf(nom) >= 0 ? 'commun' : OPS_PAIES.indexOf(nom) >= 0 ? comptePaies() : compte;
+    return appelSur(c, nom, ...args);
+  }
+  function appelSur(c, nom, ...args) {
     occupe(true);
-    return D.executer(nom, args).then(e => {
-      etat = preparerEtat(e);
+    return D.executer(nom, args, c).then(e => {
+      recevoir(e);
       derniereSynchro = Date.now();
       occupe(false);
       majEntete();
       if (e.refusees) toast('⚠️ Saisie non enregistrée : ' + e.refusees.join(' · '), true);
-      return { ok: true, etat };
+      return { ok: true, etat: e };
     }, err => {
       occupe(false);
       majEntete();
-      if (err.code === 'interdit') { D.Auth.seDeconnecter(); etat = null; ouvrirConnexion(err.message); }
+      if (err.code === 'interdit' && c === 'commun') { D.Auth.seDeconnecter(); etat = null; ouvrirConnexion(err.message); }
       else if (err.code === 'connexion') { ouvrirConnexion(err.message); }
       throw err;
     });
@@ -169,7 +200,50 @@
   $('btnReglages').onclick = () => afficherVue(vueActive === 'vueReglages' ? 'vueSaisie' : 'vueReglages');
   $('btnActualiser').onclick = () => actualiser(true);
 
+  /** Onglets de chaque compte : Factures sur le commun, Paies sur le perso (ou sur le commun s'il n'y a pas de perso). */
+  function vueAutorisee(vue) {
+    if (vue === 'vueFactures') return compte === 'commun';
+    if (vue === 'vuePaies') return compte === 'perso' || (!D.aPerso() && !!(etats.commun && etats.commun.ongletPaies !== false));
+    return true;
+  }
+  function majNav() {
+    document.querySelectorAll('nav.bas button').forEach(b => { b.hidden = !vueAutorisee(b.dataset.vue); });
+    const z = $('choixCompte');
+    z.hidden = !D.aPerso();
+    z.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('actif', b.dataset.compte === compte);
+      b.innerHTML = iconeHtml(b.dataset.compte) + ' ' + echapper(nomCompte(b.dataset.compte));
+    });
+  }
+  $('choixCompte').querySelectorAll('button').forEach(b => { b.onclick = () => { if (b.dataset.compte !== compte) basculerCompte(b.dataset.compte); }; });
+
+  /** Passe sur le compte commun ou perso (couleurs, onglets, données). */
+  function basculerCompte(c) {
+    if (c === 'perso' && !D.aPerso()) c = 'commun';
+    compte = c;
+    try { localStorage.setItem('bm.compteChoisi', c); } catch (e) {}
+    document.body.classList.toggle('perso', c === 'perso');
+    $('metaTheme').setAttribute('content', c === 'perso' ? '#4338CA' : '#047857');
+    if (!etats[c]) { const cache = D.lireCache(c); if (cache && (cache.compte || 'commun') === c) etats[c] = preparerEtat(cache); }
+    etat = etats[c];
+    if (typeSaisie !== 'Virement') typeSaisie = 'Dépense';
+    categorieSaisie = ''; moisAffiche = ''; catOuverte = '';
+    majNav();
+    if (etat) { $('chargement').hidden = true; afficherVue(vueActive); }
+    else {
+      VUES.forEach(v => { $(v).hidden = true; });
+      $('chargement').hidden = false;
+      $('texteChargement').textContent = 'Lecture de ' + nomCompte(c) + '…';
+    }
+    return appelSur(c, 'chargerEtat').then(() => {
+      if (compte !== c || !$('fondFeuille').hidden) return;
+      $('chargement').hidden = true;
+      afficherVue(vueActive);
+    }, e => { if (compte === c) toast(e.reseau ? '📴 Pas de réseau : données du téléphone affichées.' : e.message, true); });
+  }
+
   function afficherVue(vue) {
+    if (!vueAutorisee(vue)) vue = 'vueSaisie';
     vueActive = vue;
     try { localStorage.setItem('bm.vue', vue); } catch (e) {}   // on revient sur le même onglet à la prochaine ouverture
     VUES.forEach(v => { $(v).hidden = v !== vue; });
@@ -180,7 +254,8 @@
 
   function majEntete() {
     if (!etat) return;
-    $('titreVue').textContent = TITRES[vueActive];
+    $('titreVue').textContent = vueActive === 'vueSaisie' ? nomCompte(compte) : TITRES[vueActive];
+    majNav();
     $('sousTitre').textContent = vueActive === 'vueSaisie' ? `Bonjour ${etat.utilisateur} · ${nomMois(moisCourant()).toLowerCase()}` : etat.utilisateur;
     const n = D.attente();
     $('pastilleAttente').hidden = !n;
@@ -195,7 +270,7 @@
       if (vueActive === 'vueMois') rendreMois();
       if (vueActive === 'vueAnalyse') rendreAnalyse();
       if (vueActive === 'vueFactures') rendreFactures();
-      if (vueActive === 'vuePaies') rendrePaies();
+      if (vueActive === 'vuePaies') avecPaies(rendrePaies);
       if (vueActive === 'vueReglages') rendreReglages();
       majPastilleFactures();
     } catch (e) {
@@ -207,7 +282,8 @@
   /** Relit le Google Sheet (bouton ↻, retour dans l'appli, retour du réseau). */
   function actualiser(manuel) {
     if (!etat || appelsEnCours) return Promise.resolve();
-    return appel('chargerEtat').then(() => {
+    // en mode perso, le commun est aussi relu (bulletins, factures, virements)
+    return appelSur(compte, 'chargerEtat').then(() => (compte === 'perso' ? appelSur('commun', 'chargerEtat') : null)).then(() => {
       if (!$('fondFeuille').hidden) return;   // ne pas redessiner sous une fenêtre ouverte
       rendre();
       if (manuel) toast('✅ À jour');
@@ -259,46 +335,56 @@
   /** Solde prévu en fin de mois en cours : solde à ce jour + revenus et charges fixes encore à venir. */
   function soldeFinPrevu() { return arrondi2(soldeFin(moisCourant()) + totalAVenir('Revenu') - totalAVenir('Dépense')); }
 
-  /** Bandeau du haut : ce qui est vraiment libre ce mois-ci (budgets − dépensé − charges fixes à venir). */
-  function rendreBandeau() {
+  /** Ce qui est vraiment libre ce mois-ci.
+      Avec des budgets : budgets − déjà dépensé − charges fixes à venir.
+      Sans aucun budget (ex. : un budget perso tout neuf) : revenus du mois (reçus + à venir) − dépensé − charges à venir. */
+  function libreDuMois() {
     const mois = moisCourant(), ops = operationsDuMois(mois);
-    const depenses = total(ops, 'Dépense');
+    const depenses = total(ops, 'Dépense'), revenus = total(ops, 'Revenu');
     const budget = arrondi2(categoriesActives('Dépense').reduce((s, c) => s + budgetDe(c.nom, mois), 0));
-    const aVenir = totalAVenir('Dépense');
-    const libre = arrondi2(budget - depenses - aVenir);
+    const aVenir = totalAVenir('Dépense'), revenusAVenir = totalAVenir('Revenu');
+    const sansBudget = budget <= 0;
+    const base = sansBudget ? arrondi2(revenus + revenusAVenir) : budget;
+    return { mois, depenses, revenus, budget, aVenir, revenusAVenir, sansBudget, base, libre: arrondi2(base - depenses - aVenir) };
+  }
+
+  /** Bandeau du haut : ce qui est vraiment libre ce mois-ci. */
+  function rendreBandeau() {
+    const L = libreDuMois(), mois = L.mois;
     const [a, m] = mois.split('-').map(Number);
     const avancement = Number(etat.aujourdHui.slice(8, 10)) / new Date(a, m, 0).getDate();
     const nom = nomMois(mois).toLowerCase().replace(/ \d+$/, '');
     const b = $('bandeauMois');
-    b.classList.toggle('alerte', libre < 0);
+    b.classList.toggle('alerte', L.libre < 0);
     b.innerHTML = '';
-    b.append(el('div', 'lib', libre >= 0 ? `Vraiment libre en ${nom}` : `Budgets de ${nom} dépassés de`),
-             el('div', 'gros', euros(Math.abs(libre))));
+    b.append(el('div', 'lib', L.libre >= 0 ? `Vraiment libre en ${nom}` : (L.sansBudget ? `Dépenses de ${nom} au-delà des rentrées :` : `Budgets de ${nom} dépassés de`)),
+             el('div', 'gros', euros(Math.abs(L.libre))));
     const barre = el('div', 'barre'), plein = el('div', 'plein'), venir = el('div', 'avenir'), repere = el('div', 'repere');
     plein.style.width = '0%'; venir.style.width = '0%';
     repere.style.left = (avancement * 100) + '%';
     barre.append(venir, plein, repere);
     const l1 = el('div', 'ligne'), l2 = el('div', 'ligne');
-    l1.append(el('span', '', `Dépensé ${eurosRonds(depenses)}` + (aVenir ? ` · à venir ${eurosRonds(aVenir)}` : '')), el('span', '', `Budgets ${eurosRonds(budget)}`));
+    l1.append(el('span', '', `Dépensé ${eurosRonds(L.depenses)}` + (L.aVenir ? ` · à venir ${eurosRonds(L.aVenir)}` : '')),
+              el('span', '', L.sansBudget ? `Rentrées ${eurosRonds(L.base)}` : `Budgets ${eurosRonds(L.budget)}`));
     const prevu = soldeFinPrevu();
     const n = chargesAVenir('Dépense').length;
-    l2.append(el('span', '', n ? `${n} charge${n > 1 ? 's' : ''} fixe${n > 1 ? 's' : ''} à venir` : 'Charges fixes passées'),
+    l2.append(el('span', '', L.sansBudget ? 'Pas encore de budgets (⚙️ Réglages)' : n ? `${n} charge${n > 1 ? 's' : ''} fixe${n > 1 ? 's' : ''} à venir` : 'Charges fixes passées'),
               el('span', '', `Solde fin de mois prévu ${eurosRonds(prevu)}`));
     b.append(barre, l1, l2);
-    b.onclick = () => ouvrirDetailLibre(budget, depenses, aVenir, libre, prevu);
+    b.onclick = () => ouvrirDetailLibre(L, prevu);
     requestAnimationFrame(() => {
-      const pc = x => Math.max(0, Math.min(100, budget > 0 ? x / budget * 100 : 0));
-      plein.style.width = pc(depenses) + '%';
-      venir.style.width = pc(depenses + aVenir) + '%';
+      const pc = x => Math.max(0, Math.min(100, L.base > 0 ? x / L.base * 100 : 0));
+      plein.style.width = pc(L.depenses) + '%';
+      venir.style.width = pc(L.depenses + L.aVenir) + '%';
     });
   }
   /** Touche le bandeau → le détail du calcul et la liste des charges à venir. */
-  function ouvrirDetailLibre(budget, depenses, aVenir, libre, prevu) {
+  function ouvrirDetailLibre(L, prevu) {
     ouvrirModale(m => {
       m.append(el('h2', '', `${nomMois(moisCourant())} : le calcul`));
       const t = el('div', 'bilan-global');
-      [[`Total des budgets de dépense`, euros(budget)], [`− Déjà dépensé`, euros(depenses)], [`− Charges fixes à venir`, euros(aVenir)],
-       [`= Vraiment libre`, euros(libre)]].forEach(([lib, val], i) => {
+      [[L.sansBudget ? 'Rentrées du mois (reçues + à venir)' : 'Total des budgets de dépense', euros(L.base)], ['− Déjà dépensé', euros(L.depenses)],
+       ['− Charges fixes à venir', euros(L.aVenir)], ['= Vraiment libre', euros(L.libre)]].forEach(([lib, val], i) => {
         const d = el('div', 'cat-haut'); d.append(el('span', i === 3 ? 'cat-nom' : '', lib), el('span', i === 3 ? 'cat-nom' : 'cat-chiffres', val)); t.append(d);
       });
       m.append(t);
@@ -317,8 +403,29 @@
     });
   }
 
+  // ---------- Virement entre le compte commun et le compte perso ----------
+  let sensVirement = 'commun';   // compte de départ
+  function rendreVirement() {
+    const vers = sensVirement === 'commun' ? 'perso' : 'commun';
+    $('sensVirement').querySelectorAll('button').forEach(b => {
+      const de = b.dataset.de, a = de === 'commun' ? 'perso' : 'commun';
+      b.innerHTML = `${iconeHtml(de)} ${echapper(nomCompte(de))} → ${iconeHtml(a)} ${echapper(nomCompte(a))}`;
+      b.classList.toggle('choisie', de === sensVirement);
+    });
+    $('texteVirement').textContent = `Une dépense « Virement vers ${vers} » dans ${nomCompte(sensVirement)} et un revenu « Virement depuis ${sensVirement} » dans ${nomCompte(vers)}.` +
+      ($('virementMensuel').checked ? ` Puis automatiquement chaque mois, le ${jourDeLaDate()}.` : '');
+  }
+  $('sensVirement').querySelectorAll('button').forEach(b => { b.onclick = () => { sensVirement = b.dataset.de; rendreVirement(); }; });
+  $('virementMensuel').onchange = rendreVirement;
+
   function rendreSaisie() {
     rendreBandeau();
+    if (typeSaisie === 'Virement' && !D.aPerso()) typeSaisie = 'Dépense';
+    const vir = typeSaisie === 'Virement';
+    $('btnTypeVirement').hidden = !D.aPerso();
+    $('zoneVirement').hidden = !vir;
+    $('saisieCategories').hidden = vir;
+    if (vir) rendreVirement();
     $('basculeType').querySelectorAll('button').forEach(b => b.classList.toggle('actif', b.dataset.type === typeSaisie));
     if (!$('saisieDate').value) $('saisieDate').value = etat.aujourdHui;
     rendreJours();
@@ -430,6 +537,27 @@
     if (meilleure && categorie(meilleure) && categorie(meilleure).active) { categorieSaisie = meilleure; rendreSaisie(); }
   });
 
+  async function enregistrerVirement(montant) {
+    const b = $('btnEnregistrer'), mensuel = $('virementMensuel').checked, de = sensVirement, vers = de === 'commun' ? 'perso' : 'commun';
+    b.disabled = true; b.textContent = 'Virement…';
+    occupe(true);
+    try {
+      const res = await D.virement({ de, montant: arrondi2(montant), description: $('saisieDescription').value.trim(),
+                                     date: $('saisieDate').value || etat.aujourdHui, mensuel });
+      Object.keys(res).forEach(c => recevoir(res[c]));
+      toast(`✅ Virement de ${euros(montant)} : ${nomCompte(de)} → ${nomCompte(vers)}` + (mensuel ? ' · tous les mois' : ''));
+      viderSaisie();
+      $('virementMensuel').checked = false;
+      typeSaisie = 'Dépense';   // la saisie suivante est le plus souvent une dépense
+      rendre();
+    } catch (e) {
+      toast(e.reseau ? '📴 Pas de réseau : un virement demande une connexion.' : e.message, true);
+    } finally {
+      occupe(false);
+      b.disabled = false; b.textContent = 'Enregistrer';
+    }
+  }
+
   function viderSaisie() {
     $('saisieMontant').value = '';
     $('saisieDescription').value = '';
@@ -442,6 +570,7 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     const montant = lireMontant($('saisieMontant').value);
     if (!(montant > 0)) { toast('Indique un montant 🙂', true); $('saisieMontant').focus(); return; }
+    if (typeSaisie === 'Virement') { enregistrerVirement(montant); return; }
     if (!categorieSaisie) { toast('Choisis une catégorie 🙂', true); return; }
     const cat = categorieSaisie, type = typeSaisie, date = $('saisieDate').value || etat.aujourdHui;
     const description = $('saisieDescription').value.trim();
@@ -467,10 +596,10 @@
     }
 
     // Opération simple : enregistrée tout de suite sur le téléphone, puis envoyée au Google Sheet
-    const t = D.mettreEnAttente({ type, categorie: cat, montant: arrondi2(montant), description, date });
+    const t = D.mettreEnAttente({ type, categorie: cat, montant: arrondi2(montant), description, date, compte });
     etat.transactions.push({ id: t.id, date, type, categorie: cat, description: description || cat, montant: arrondi2(montant),
                              saisiPar: etat.utilisateur, origine: 'Saisie', enAttente: true });
-    D.ecrireCache(etat);
+    D.ecrireCache(etat, compte);
     let message = `✅ ${euros(montant)} · ${cat}`;
     if (type === 'Dépense') {
       const mois = moisDe(date), budget = budgetDe(cat, mois);
@@ -541,7 +670,7 @@
       tuile('Dépenses', euros(depenses), `budget ${euros(budgetDep)}`, depenses > budgetDep ? 'neg' : ''),
       tuile('Revenus', euros(revenus), `prévu ${euros(prevuRev)}`, 'pos'),
       mois === moisCourant()
-        ? tuile('Vraiment libre', euros(arrondi2(resteBudget - totalAVenir('Dépense'))), `après ${euros(totalAVenir('Dépense'))} de charges à venir`, resteBudget - totalAVenir('Dépense') < 0 ? 'neg' : 'pos')
+        ? tuile('Vraiment libre', euros(libreDuMois().libre), `après ${euros(totalAVenir('Dépense'))} de charges à venir`, libreDuMois().libre < 0 ? 'neg' : 'pos')
         : tuile('Reste à dépenser', euros(resteBudget), 'sur l’ensemble des budgets', resteBudget < 0 ? 'neg' : 'pos'),
       mois === moisCourant()
         ? tuile('Solde fin de mois prévu', euros(soldeFinPrevu()), `à ce jour : ${euros(sF)}`, soldeFinPrevu() < 0 ? 'neg' : '')
@@ -917,6 +1046,7 @@
   }
 
   function rendreFactures() {
+    rendreSuivi('facture');
     const liste = factures();
     const aPayer = liste.filter(estAPayer);
     const retard = aPayer.filter(f => f.echeance && joursAvant(f.echeance) < 0);
@@ -1107,50 +1237,184 @@
   function rafraichirDans(secondes) {
     clearTimeout(minuteurRafraichir);
     minuteurRafraichir = setTimeout(async () => {
-      try { await appel('chargerEtat'); rendre(); } catch (e) { /* silencieux */ }
+      try {
+        await appelSur('commun', 'chargerEtat');
+        if (D.aPerso()) await appelSur('perso', 'chargerEtat');
+        if ($('fondFeuille').hidden) rendre();
+      } catch (e) { /* silencieux */ }
     }, secondes * 1000);
   }
 
-  /** Envoi d'un ou plusieurs fichiers (photos / PDF) au moteur, l'un après l'autre. */
-  let envoiFichiersEnCours = false;
-  async function envoyerFichiers(liste, op, mots) {
-    const fichiers = Array.from(liste || []);
-    if (!fichiers.length) return;
-    if (envoiFichiersEnCours) { toast('⏳ Un envoi est déjà en cours, patiente un peu.', true); return; }
-    envoiFichiersEnCours = true;
-    let envoyes = 0;
-    const refus = [];
-    occupe(true);
-    for (let i = 0; i < fichiers.length; i++) {
-      const f = fichiers[i];
-      const estPdf = f.type === 'application/pdf';
-      if (!estPdf && !/^image\//.test(f.type)) { refus.push(`${f.name} : PDF ou photo uniquement`); continue; }
-      if (estPdf && f.size > 10 * 1024 * 1024) { refus.push(`${f.name} : trop lourd (10 Mo maximum)`); continue; }
-      toast(fichiers.length > 1 ? `⏳ Envoi ${i + 1}/${fichiers.length} · ${f.name}` : `⏳ Envoi ${mots.un}…`);
-      try {
-        const fichier = estPdf ? { mimeType: 'application/pdf', data: await lireEnBase64(f) } : await compresserPhoto(f);
-        await D.envoyerFichier(op, fichier);
-        envoyes++;
-      } catch (err) {
-        if (err.reseau || err.code === 'connexion') { refus.push(`arrêt : ${err.message}`); break; }
-        refus.push(`${f.name} : ${err.message}`);
+  // ---------- Envoi de factures / bulletins, avec une carte de suivi ----------
+  // 1. Envoi : chaque fichier ⏳ → ✅ / ⚠️   2. Lecture : on compte ce qui arrive dans le Sheet
+  // 3. Résumé. Le suivi est gardé sur le téléphone (on peut fermer l'appli).
+  const SUIVI = {
+    facture: { op: 'envoyerPhotoFacture', zone: 'suiviFacture', entree: 'factFichier', liste: () => (etats.commun || etat).factures || [], seul: 'facture', plusieurs: 'factures', fem: true },
+    paie: { op: 'envoyerBulletin', zone: 'suiviPaie', entree: 'paieFichier', liste: () => (etats[comptePaies()] || etat).paies || [], seul: 'bulletin', plusieurs: 'bulletins', fem: false }
+  };
+  const DELAI_LECTURE = 10 * 60000;
+  const envoiEnCours = { facture: false, paie: false };
+  const lireSuivi = t => { try { return JSON.parse(localStorage.getItem('bm.suivi.' + t) || 'null'); } catch (e) { return null; } };
+  const ecrireSuivi = (t, s) => { try { if (s) localStorage.setItem('bm.suivi.' + t, JSON.stringify(s)); else localStorage.removeItem('bm.suivi.' + t); } catch (e) {} };
+  const nouveaux = (t, s) => { const avant = new Set(s.avant); return SUIVI[t].liste().filter(x => !avant.has(x.id)); };
+  const pluriel = (n, mot) => n + ' ' + mot + (n > 1 ? 's' : '');
+
+  /** Où en est le suivi : envoi, lecture, retard, fini. */
+  function phaseSuivi(t, s) {
+    if (envoiEnCours[t]) return 'envoi';
+    const envoyes = s.fichiers.filter(f => f.etat === 'ok').length;
+    if (!envoyes || nouveaux(t, s).length >= envoyes) return 'fini';
+    return Date.now() - s.finEnvoi > DELAI_LECTURE ? 'retard' : 'lecture';
+  }
+
+  function rendreSuivi(t) { return t === 'paie' ? avecPaies(() => rendreSuivi0(t)) : rendreSuivi0(t); }
+  function rendreSuivi0(t) {
+    const c = SUIVI[t], z = $(c.zone);
+    let s = lireSuivi(t);
+    if (!s || !etat) { z.hidden = true; return; }
+    // Appli fermée pendant un envoi : les fichiers pas partis sont signalés
+    if (!envoiEnCours[t] && s.fichiers.some(f => f.etat === 'attente' || f.etat === 'envoi')) {
+      s.fichiers.forEach(f => { if (f.etat === 'attente' || f.etat === 'envoi') { f.etat = 'refus'; f.raison = 'envoi interrompu (appli fermée) : renvoie-le'; } });
+      if (!s.finEnvoi) s.finEnvoi = Date.now();
+      ecrireSuivi(t, s);
+    }
+    const e = c.fem ? 'e' : '', phase = phaseSuivi(t, s);
+    const total = s.fichiers.length, envoyes = s.fichiers.filter(f => f.etat === 'ok').length;
+    const refus = s.fichiers.filter(f => f.etat === 'refus');
+    const arrives = nouveaux(t, s), lus = Math.min(arrives.length, envoyes);
+    const aVerifier = arrives.filter(x => x.aVerifier).length;
+    z.hidden = false;
+    z.innerHTML = '';
+    const barre = (n, sur) => { const b = el('div', 'barre'), d = el('div'); d.style.width = (sur ? Math.min(100, n / sur * 100) : 0) + '%'; b.append(d); return b; };
+
+    if (phase === 'envoi') {
+      const fait = s.fichiers.filter(f => f.etat === 'ok' || f.etat === 'refus').length;
+      z.append(el('h2', '', `📤 Envoi des ${c.plusieurs} · ${fait} / ${total}`), barre(fait, total),
+               el('p', 'sous-titre', 'Garde l’appli ouverte jusqu’à la fin de l’envoi.'));
+    } else if (phase === 'lecture') {
+      z.append(el('h2', '', `🔎 Lecture par le moteur · ${lus} / ${envoyes}`), barre(lus, envoyes),
+               el('p', 'sous-titre', `${pluriel(envoyes, c.seul)} envoyé${e}${envoyes > 1 ? 's' : ''}. Mise à jour automatique toutes les 30 s : tu peux fermer l’appli, le suivi reprendra.`));
+    } else if (phase === 'retard') {
+      z.append(el('h2', '', `⚠️ ${lus} / ${envoyes} lu${e}${lus > 1 ? 's' : ''}`), barre(lus, envoyes),
+               el('div', 'alerte-verif', `${pluriel(envoyes - lus, c.seul)} pas encore lu${e}${envoyes - lus > 1 ? 's' : ''} après 10 minutes. Le moteur a peut-être eu un souci avec ${envoyes - lus > 1 ? 'ces fichiers' : 'ce fichier'} : regarde dans le Google Sheet ou renvoie-${envoyes - lus > 1 ? 'les' : 'le'}.`));
+    } else {
+      z.append(el('h2', '', envoyes ? `✅ ${pluriel(lus, c.seul)} lu${e}${lus > 1 ? 's' : ''}` + (aVerifier ? ` · ${aVerifier} à vérifier` : '') : `⚠️ Aucun ${c.seul} envoyé`));
+      if (aVerifier) z.append(el('p', 'sous-titre', `Touche ceux marqués ⚠️ pour vérifier ce que le moteur a lu.`));
+    }
+
+    // Les fichiers (pendant l'envoi) ou ceux refusés
+    const visibles = phase === 'envoi' ? s.fichiers : refus;
+    if (visibles.length) {
+      const l = el('div', 'fichiers');
+      visibles.forEach(f => {
+        const d = el('div', 'fich ' + f.etat);
+        d.append(el('span', '', { attente: '·', envoi: '⏳', ok: '✅', refus: '⚠️' }[f.etat]), el('span', 'nom', f.nom + (f.raison ? ' — ' + f.raison : '')));
+        l.append(d);
+      });
+      if (phase !== 'envoi') z.append(el('h3', '', `Non envoyé${e}${refus.length > 1 ? 's' : ''}`));
+      z.append(l);
+    }
+    // Ce qui est arrivé dans le Sheet depuis l'envoi
+    if (arrives.length) {
+      z.append(el('h3', '', `Arrivé${e}${arrives.length > 1 ? 's' : ''} dans le budget`));
+      const controles = t === 'paie' ? controlesPaies(paiesTriees()) : {};
+      arrives.slice().sort((a, b) => (b.aVerifier ? 1 : 0) - (a.aVerifier ? 1 : 0)).forEach(x => {
+        const l = el('div', 'op cliquable'), mil = el('div', 'milieu');
+        if (t === 'paie') {
+          mil.append(el('div', 'desc', (x.aVerifier || controles[x.id] ? '⚠️ ' : '') + (x.periode ? nomMois(x.periode) : 'Période ?')), el('div', 'info', x.employeur || ''));
+          l.append(el('span', 'ico', '💼'), mil, el('span', 'mt rev', x.netPaye === null ? '? €' : euros(x.netPaye)));
+          l.onclick = () => ouvrirPaie(x, controles[x.id]);
+        } else {
+          mil.append(el('div', 'desc', (x.aVerifier ? '⚠️ ' : '') + (x.fournisseur || 'Fournisseur ?')), el('div', 'info', [x.numero ? 'n° ' + x.numero : '', x.date ? dateCourte(x.date) : ''].filter(Boolean).join(' · ')));
+          l.append(el('span', 'ico', x.categorie ? icone(x.categorie) : '🧾'), mil, el('span', 'mt dep', x.montant === null ? '? €' : euros(x.montant)));
+          l.onclick = () => ouvrirFacture(x);
+        }
+        if (x.aVerifier) l.append(el('span', 'badge orange', 'à vérifier'));
+        z.append(l);
+      });
+    }
+    if (phase !== 'envoi') {
+      const boutons = el('div', 'deux-boutons');
+      if (phase === 'retard') {
+        const b = el('button', 'btn', '🔄 Relancer la lecture');
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await appel('lancerSynchroFactures');   // le moteur relit aussi les bulletins et factures en attente
+            s.finEnvoi = Date.now(); ecrireSuivi(t, s);
+            toast('🔄 Lecture relancée : les fichiers en attente arrivent dans les minutes qui viennent.');
+            rendreSuivi(t);
+          } catch (e) { toast(e.message, true); b.disabled = false; }
+        };
+        boutons.append(b);
       }
+      const f = el('button', 'btn secondaire', phase === 'lecture' ? 'Masquer le suivi' : 'Fermer');
+      f.onclick = () => { ecrireSuivi(t, null); rendreSuivi(t); };
+      boutons.append(f);
+      boutons.style.marginTop = '12px';
+      z.append(boutons);
+    }
+  }
+
+  // Pendant la lecture : on relit le Sheet toutes les 30 s (appli au premier plan)
+  setInterval(() => {
+    if (!etat || document.hidden) return;
+    const attend = Object.keys(SUIVI).some(t => { const s = lireSuivi(t); return s && phaseSuivi(t, s) === 'lecture'; });
+    if (attend) actualiser(false);
+  }, 30000);
+
+  async function envoyerFichiers(liste, t) {
+    const c = SUIVI[t], fichiers = Array.from(liste || []);
+    if (!fichiers.length) return;
+    if (envoiEnCours[t]) { toast('⏳ Un envoi est déjà en cours, patiente un peu.', true); return; }
+    // Un suivi encore en cours de lecture continue : on y ajoute les nouveaux fichiers
+    const ancien = lireSuivi(t);
+    const garder = ancien && ['lecture', 'retard'].indexOf(phaseSuivi(t, ancien)) >= 0;
+    const s = garder ? ancien : { avant: c.liste().map(x => x.id), fichiers: [] };
+    const depart = s.fichiers.length;
+    fichiers.forEach(f => s.fichiers.push({ nom: f.name, etat: 'attente' }));
+    s.finEnvoi = 0;
+    envoiEnCours[t] = true;
+    $(c.entree).disabled = true;
+    ecrireSuivi(t, s);
+    rendreSuivi(t);
+    // la carte de suivi en haut de l'écran, sous l'en-tête
+    window.scrollTo({ top: Math.max(0, $(c.zone).getBoundingClientRect().top + window.scrollY - $('entete').offsetHeight - 10), behavior: 'smooth' });
+    let verrou = null;
+    try { if (navigator.wakeLock) verrou = await navigator.wakeLock.request('screen'); } catch (e) {}
+    occupe(true);
+    let arret = '';
+    for (let i = 0; i < fichiers.length; i++) {
+      const f = fichiers[i], suivi = s.fichiers[depart + i];
+      if (arret) { suivi.etat = 'refus'; suivi.raison = arret; continue; }
+      const estPdf = f.type === 'application/pdf';
+      if (!estPdf && !/^image\//.test(f.type)) { suivi.etat = 'refus'; suivi.raison = 'PDF ou photo uniquement'; }
+      else if (estPdf && f.size > 10 * 1024 * 1024) { suivi.etat = 'refus'; suivi.raison = 'trop lourd (10 Mo maximum)'; }
+      else {
+        suivi.etat = 'envoi'; ecrireSuivi(t, s); rendreSuivi(t);
+        try {
+          const fichier = estPdf ? { mimeType: 'application/pdf', data: await lireEnBase64(f) } : await compresserPhoto(f);
+          await D.envoyerFichier(c.op, fichier);
+          suivi.etat = 'ok';
+        } catch (err) {
+          suivi.etat = 'refus'; suivi.raison = err.message;
+          if (err.reseau || err.code === 'connexion') arret = 'pas envoyé (' + err.message + ')';
+        }
+      }
+      ecrireSuivi(t, s); rendreSuivi(t);
     }
     occupe(false);
-    envoiFichiersEnCours = false;
-    const e = mots.fem ? 'e' : '';
-    if (refus.length) {
-      toast(`${envoyes} ${envoyes > 1 ? mots.plusieurs : mots.seul} envoyé${e}${envoyes > 1 ? 's' : ''} · ⚠️ ${refus.length} non envoyé${e}${refus.length > 1 ? 's' : ''} : ${refus.join(' · ')}`, true);
-    } else {
-      toast(envoyes > 1 ? `✅ ${envoyes} ${mots.plusieurs} envoyé${e}s : ${mots.fem ? 'elles' : 'ils'} apparaîtront ici au fil des minutes.`
-                        : `✅ ${mots.Seul} envoyé${e} : ${mots.fem ? 'elle' : 'il'} apparaîtra ici d'ici une minute environ.`);
-    }
-    if (envoyes) rafraichirDans(envoyes > 1 ? 120 : 75);
+    try { if (verrou) verrou.release(); } catch (e) {}
+    envoiEnCours[t] = false;
+    $(c.entree).disabled = false;
+    s.finEnvoi = Date.now();
+    ecrireSuivi(t, s);
+    rendreSuivi(t);
+    const ok = s.fichiers.slice(depart).filter(f => f.etat === 'ok').length, ko = fichiers.length - ok, e = c.fem ? 'e' : '';
+    toast(ko ? `⚠️ ${ok} envoyé${e}${ok > 1 ? 's' : ''}, ${ko} non envoyé${e}${ko > 1 ? 's' : ''} : voir le détail` : `✅ ${pluriel(ok, c.seul)} envoyé${e}${ok > 1 ? 's' : ''}`, !!ko);
+    if (ok) rafraichirDans(30);
   }
-  $('factFichier').addEventListener('change', e => {
-    const l = Array.from(e.target.files); e.target.value = '';
-    envoyerFichiers(l, 'envoyerPhotoFacture', { un: 'de la facture', seul: 'facture', Seul: 'Facture', plusieurs: 'factures', fem: true });
-  });
+  $('factFichier').addEventListener('change', e => { const l = Array.from(e.target.files); e.target.value = ''; envoyerFichiers(l, 'facture'); });
 
   $('btnSynchroFactures').onclick = async () => {
     const b = $('btnSynchroFactures');
@@ -1194,11 +1458,13 @@
   }
 
   function chargeSalaire() {
-    const actives = etat.charges.filter(c => c.active && c.type === 'Revenu' && (!c.fin || c.fin >= moisCourant()));
+    // le salaire arrive sur le compte commun : sa charge fixe est dans le commun
+    const actives = (etats.commun || etat).charges.filter(c => c.active && c.type === 'Revenu' && (!c.fin || c.fin >= moisCourant()));
     return actives.find(c => /alexandre/i.test(c.description)) || actives.find(c => c.categorie === 'Salaire') || null;
   }
 
   function rendrePaies() {
+    rendreSuivi('paie');
     const liste = paiesTriees();
     const controles = controlesPaies(liste);
     const r = $('paieResume');
@@ -1242,7 +1508,7 @@
         b.onclick = async () => {
           b.disabled = true;
           try {
-            await appel('sauverCharge', { id: cs.id, active: cs.active, jour: cs.jour, type: cs.type, categorie: cs.categorie,
+            await appelSur('commun', 'sauverCharge', { id: cs.id, active: cs.active, jour: cs.jour, type: cs.type, categorie: cs.categorie,
                                           description: cs.description, montant: dernier.netPaye, fin: cs.fin || '' });
             toast('✅ Salaire prévu mis à jour (à partir du mois prochain)');
             rendre();
@@ -1260,7 +1526,7 @@
     zc.innerHTML = '';
     courbes.forEach(([cle, lib]) => {
       const b = el('button', cle === courbePaie ? 'actif' : '', lib);
-      b.onclick = () => { courbePaie = cle; rendrePaies(); };
+      b.onclick = () => { courbePaie = cle; rendre(); };
       zc.append(b);
     });
     const periodes = Array.from(new Set(liste.map(p => p.periode))).slice(-24);
@@ -1299,7 +1565,7 @@
     sel.innerHTML = '';
     annees.forEach(a => { const o = el('option', '', a === anneeCourante ? `${a} (en cours)` : `Revenus ${a}`); o.value = a; sel.append(o); });
     sel.value = anneeImpots;
-    sel.onchange = () => { anneeImpots = sel.value; rendrePaies(); };
+    sel.onchange = () => { anneeImpots = sel.value; rendre(); };
     rendreImpots(liste.filter(p => p.periode.startsWith(anneeImpots)), anneeImpots, anneeImpots === anneeCourante);
 
     // ---- Congés payés ----
@@ -1429,10 +1695,7 @@
     });
   }
 
-  $('paieFichier').addEventListener('change', e => {
-    const l = Array.from(e.target.files); e.target.value = '';
-    envoyerFichiers(l, 'envoyerBulletin', { un: 'du bulletin', seul: 'bulletin', Seul: 'Bulletin', plusieurs: 'bulletins' });
-  });
+  $('paieFichier').addEventListener('change', e => { const l = Array.from(e.target.files); e.target.value = ''; envoyerFichiers(l, 'paie'); });
 
   // ============================================================
   //  5. RÉGLAGES
@@ -1699,7 +1962,62 @@
     $('regCompte').textContent = `Connecté : ${etat.utilisateur}${c.email ? ' (' + c.email + ')' : ''}`;
     $('btnInstallerReg').hidden = !invitationInstall || estInstallee();
     $('apropos').textContent = `Budget maison · version ${VERSION_APPLI}`;
+    // Nom et icône du compte affiché
+    $('regCompteTitre').textContent = compte === 'perso' ? 'Ce compte (perso, privé)' : 'Ce compte (commun)';
+    if (document.activeElement !== $('regNomCompte')) $('regNomCompte').value = etat.nomCompte || '';
+    $('regNomCompte').placeholder = COMPTE_DEFAUT[compte].nom;
+    iconeChoisie = etat.iconeCompte || COMPTE_DEFAUT[compte].icone;
+    rendreIcones();
+    // Budget perso
+    const z = $('regPerso');
+    z.innerHTML = '';
+    z.hidden = compte !== 'commun';
+    if (compte === 'commun') {
+      z.append(el('h2', '', 'Budget perso'));
+      if (D.aPerso()) {
+        z.append(el('p', 'sous-titre', `Ton budget perso est actif : « ${nomCompte('perso')} ». Il est dans un Google Sheet à toi seul ; les autres personnes du foyer ne le voient pas.`));
+        const b = el('button', 'btn secondaire', `${iconeCompte('perso')} Passer sur ${nomCompte('perso')}`);
+        b.onclick = () => basculerCompte('perso');
+        z.append(b);
+      } else {
+        z.append(el('p', 'sous-titre', 'Un 2e budget pour ton compte personnel, avec ses propres catégories, budgets et charges fixes. Il est créé dans ton Google Drive et reste privé : les autres personnes du foyer ne le voient pas.'));
+        const b = el('button', 'btn', '＋ Créer mon budget perso');
+        b.onclick = async () => {
+          if (!confirm('Créer ton budget perso ? Un nouveau Google Sheet « Budget perso » sera créé dans ton Google Drive, visible par toi seul.')) return;
+          b.disabled = true; b.textContent = 'Création du budget perso…';
+          try {
+            await appelSur('commun', 'creerPerso');
+            toast('✅ Budget perso créé : il est dans ton Google Drive, à toi seul');
+            await basculerCompte('perso');
+            afficherVue('vueReglages');
+          } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = '＋ Créer mon budget perso'; }
+        };
+        z.append(b);
+      }
+    }
   }
+  const ICONES_COMPTE = ['🏠', '🏦', '💳', '👤', '💼', '🐷', '💶', '🌳', '⭐', '🔷'];
+  let iconeChoisie = '';
+  function rendreIcones() {
+    const z = $('regIconeCompte');
+    z.innerHTML = '';
+    ICONES_COMPTE.forEach(i => {
+      const b = el('button', i === iconeChoisie ? 'choisie' : '', i);
+      b.type = 'button';
+      b.onclick = () => { iconeChoisie = i; rendreIcones(); };
+      z.append(b);
+    });
+  }
+  $('btnSauverCompte').onclick = async () => {
+    const b = $('btnSauverCompte');
+    b.disabled = true;
+    try {
+      await appel('sauverCompte', { nom: $('regNomCompte').value || COMPTE_DEFAUT[compte].nom, icone: iconeChoisie });
+      toast('✅ Nom du compte enregistré');
+      rendre();
+    } catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; }
+  };
   $('btnDeconnexion').onclick = () => {
     if (!confirm('Se déconnecter de Google sur ce téléphone ?' + (D.attente() ? ' ⚠️ ' + D.attente() + ' saisie(s) pas encore envoyée(s) seront perdues.' : ''))) return;
     D.Auth.seDeconnecter();
@@ -1787,32 +2105,69 @@
   // ============================================================
   //  DÉMARRAGE
   // ============================================================
-  function lancerAppli() {
-    cacherEcran();
-    $('chargement').hidden = true;
-    $('entete').hidden = false;
-    $('navBas').hidden = false;
+  function restaurerVue() {
     try {
       const v = localStorage.getItem('bm.vue'), a = localStorage.getItem('bm.analyse');
       if (VUES.indexOf(v) >= 0) vueActive = v;
       if (a === 'conseils' || a === 'evolution') ongletAnalyse = a;
     } catch (e) {}
+  }
+  let appliLancee = false;
+  function lancerAppli() {
+    appliLancee = true;
+    cacherEcran();
+    $('chargement').hidden = true;
+    $('entete').hidden = false;
+    $('navBas').hidden = false;
+    restaurerVue();
     afficherVue(vueActive);
   }
+
+  /** À l'ouverture, quand il y a un budget perso : « Quel compte ? » */
+  function libreDe(e) { return e ? avecEtat(preparerEtat(e), () => libreDuMois().libre) : null; }
+  function choisirCompte() {
+    let dernier = 'commun';
+    try { dernier = localStorage.getItem('bm.compteChoisi') === 'perso' ? 'perso' : 'commun'; } catch (e) {}
+    if (!etats.perso) { const c = D.lireCache('perso'); if (c && c.compte === 'perso') etats.perso = preparerEtat(c); }
+    let h = LOGO + '<h1>Quel compte ?</h1>';
+    ['commun', 'perso'].forEach(c => {
+      const libre = libreDe(etats[c]);
+      h += `<button class="choix-compte ${c}${c === dernier ? ' dernier' : ''}" data-compte="${c}"><span class="ic">${iconeHtml(c)}</span>` +
+           `<span><span class="nom">${esc(nomCompte(c))}</span><br><span class="det">${c === 'perso' ? 'Perso · privé' : 'Commun'}` +
+           (libre === null ? '' : ` · libre ce mois-ci : ${esc(euros(libre))}`) + '</span></span></button>';
+    });
+    montrerEcran('choix', h);
+  }
+  function entrer(c) {
+    appliLancee = true;
+    cacherEcran();
+    $('entete').hidden = false;
+    $('navBas').hidden = false;
+    restaurerVue();
+    basculerCompte(c);
+  }
+  $('ecranContenu').addEventListener('click', e => {
+    const b = e.target.closest('.choix-compte');
+    if (b) entrer(b.dataset.compte);
+  });
+
   function suite() {
     cacherEcran();
     if (!estInstallee() && !D.Auth.connecte() && !installPasse() && plateforme() !== 'autre') { afficherInstallation(); return; }
     if (!D.Auth.connecte()) { ouvrirConnexion(); return; }
     // Affichage immédiat avec les données gardées sur le téléphone, puis mise à jour
-    const cache = D.lireCache();
-    if (cache) { etat = preparerEtat(cache); lancerAppli(); }
+    const cache = D.lireCache('commun');
+    if (cache) recevoir(cache);
+    if (D.aPerso()) choisirCompte();
+    else if (cache) lancerAppli();
     else $('texteChargement').textContent = 'Lecture du Google Sheet…';
-    appel('chargerEtat').then(() => {
-      if (!$('fondFeuille').hidden) return;
-      if (cache) rendre(); else lancerAppli();
+    appelSur('commun', 'chargerEtat').then(() => {
+      if (ecranCourant === 'choix') { choisirCompte(); return; }   // montants à jour
+      if (!appliLancee) { if (D.aPerso()) choisirCompte(); else lancerAppli(); return; }
+      if (compte === 'commun' && $('fondFeuille').hidden) rendre();
     }, e => {
       if (e.code === 'connexion' || e.code === 'interdit') return;   // écran de connexion déjà affiché
-      if (cache) { toast(e.reseau ? '📴 Pas de réseau : données du téléphone affichées.' : e.message, true); return; }
+      if (cache || ecranCourant === 'choix') { toast(e.reseau ? '📴 Pas de réseau : données du téléphone affichées.' : e.message, true); return; }
       $('chargement').innerHTML = '';
       const p = el('p', '', '😕 ' + e.message);
       p.style.color = 'var(--rouge)';
